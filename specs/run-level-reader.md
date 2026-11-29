@@ -1,8 +1,8 @@
 # Spec: Run-level reader: one source per route and service date
 
 Status: draft
-Owner: Satoru  ·  Date: 2026-11-19. Revised 2026-11-29 after two reviews: DuckDB dtypes, the 2026-09-28 handoff,
-`columns=`, named constants, `None` dtype, sort keys.  ·  TODO item: Phase 1, Next — "Run-level reader: one source per route and service date ([ADR-011](DECISIONS.md)): `cta.calendar.primary_source` picks the first of archive, raw CSVs, Mansueto parquet whose declared coverage holds the date (owner, 2026-11-19: the archive wins wherever it exists), and `cta.views.read_run_level` reads `data/route_run_level/` keeping only that source, so the 25 days the archive and the raw CSVs share (2026-09-28 to 2026-10-27 less five missing raw days) do not hold every bus twice; it also defines `STOP_KEY`. Hand-built tests only; it drops nothing on real data until the archive half below lands."
+Owner: Satoru  ·  Date: 2026-11-19. Revised 2026-11-29 after three reviews: DuckDB dtypes and `union_by_name`, the
+2026-09-28 handoff, the October hole, `columns=`, named constants, `None` dtype, sort keys.  ·  TODO item: Phase 1, Next — "Run-level reader: one source per route and service date ([ADR-011](DECISIONS.md)): `cta.calendar.primary_source` picks the first of archive, raw CSVs, Mansueto parquet whose declared coverage holds the date (owner, 2026-11-19: the archive wins wherever it exists), and `cta.views.read_run_level` reads `data/route_run_level/` keeping only that source, so the 25 days the archive and the raw CSVs share (2026-09-28 to 2026-10-27 less five missing raw days) do not hold every bus twice; it also defines `STOP_KEY`. Hand-built tests only. Until the archive half below lands, the raw-CSV rows of those 25 days leave as `primary_source_absent`, so the reader has no data from 2026-09-28 to 2026-10-27 (ADR-011 point 2: not filled from another source; owner kept the hole 2026-11-29, `specs/run-level-reader.md` Method 2)."
 Tags: `kind:spec source:archive source:mansueto stage:view topic:calendar topic:dedup`
 
 ## Question
@@ -47,31 +47,29 @@ Prior art to copy: `cta/calendar.py` `coverage_days` (declared coverage per date
    gets one reason: `no_declared_source` (no source covers the date; such rows also carry `coverage_gap`);
    `primary_source_absent` (the primary source has no rows for that route and date, so an ingestion hole shows
    instead of being filled); otherwise `not_primary_source`, which means another source is primary for that service
-   date, not that a copy of the row was kept (step 6). Reasons sum to `rows_in − rows_out` per route.
+   date, not that a copy of the row was kept (step 6). Reasons sum to `rows_in − rows_out` per route. Until the
+   archive half lands, the raw rows of the 25 overlap days (25 of 71 raw days, ~1.3M of 3,631,433 rows; estimate)
+   leave as `primary_source_absent`: no data from 2026-09-28 to 2026-10-27 (owner kept the hole, 2026-11-29).
 3. `read_run_level` reads `root/source=*/**/*.parquet` with DuckDB (CLAUDE.md: over ~1M rows) on a connection
-   (`duckdb.connect().execute`; playbook "DuckDB 2 relations have no fetchone()"), pushes the `routes` and
-   `start`/`end` (service date, inclusive) filters into the scan, joins a (service_date → primary source) table built
-   by `primary_source` over the dates present, sorts, then projects to `columns` (the scan still reads `route`,
-   `service_date` and `source` to apply the rule; an unknown column raises `ValueError`), and returns pandas.
-   `columns` is for whole-history consumers: the windowed Mansueto view alone is 69,673,421 rows
-   (`docs/2026-11-28-routes-8-65-66-stop-validity-qa.md`). After `.df()`, `arrival_time` goes through
-   `pd.to_datetime(..., utc=True)` and each column takes the dtype `pd.read_parquet` gives it (playbook "DuckDB
-   returns tz-aware view timestamps as naive": the stored unit decides what `.df()` returns,
-   `docs/2026-11-29-duckdb-timestamp-units.md`). Its QA equals `one_source_per_day` on the same rows. Per-source
-   folders stay untouched.
+   (playbook "DuckDB 2 relations have no fetchone()") with `union_by_name=true` (by default each column takes the
+   first file's type; `source=archive/` sorts first and would round ns values to us). It pushes `routes` and
+   `start`/`end` (inclusive) into the scan, joins a (service_date → primary source) table from `primary_source` over
+   the dates present, sorts, then projects to `columns` (`route`, `service_date` and `source` are still scanned; an
+   unknown column raises `ValueError`). `columns` serves whole-history consumers: the windowed Mansueto view alone is
+   69,673,421 rows (`docs/2026-11-28-routes-8-65-66-stop-validity-qa.md`). After `.df()`, `arrival_time` goes
+   through `pd.to_datetime(..., utc=True)` and each column takes the dtype `pd.concat` of `pd.read_parquet` gives
+   (playbook "DuckDB returns tz-aware view timestamps as naive"; `docs/2026-11-29-duckdb-timestamp-units.md`). Its
+   QA equals `one_source_per_day` on the same rows. Per-source folders stay untouched.
 4. `STOP_KEY` pools every pattern of a route and direction at a stop, each arrival keeping its `pattern_id`; a stop
    in both directions is two keys, a stop on two routes one key per route (ADR-011). Nothing here groups by it.
 5. Archive `known_gaps` days stay with the archive (owner, 2026-11-18): the afternoons lost 2026-10-12 to 2026-10-17
-   are empty although the raw CSVs have four of those days. `calendar_flag` carries `known_gap_day`; consumers must
-   not take a headway across a gap.
-6. Handoff days lose the after-midnight arrivals of trips that started the evening before (accepted by the owner,
-   2026-11-29; size unmeasured; stitching service days is the Later item "Service date of late-evening Mansueto
-   runs"). The raw CSVs date a row by its calendar day and split runs at midnight (`cta/mansueto_raw.py`; playbook
-   "Mansueto raw day files are calendar days, not service days"); the archive uses `sched_start_date` (`cta/archive.py`
-   `clean_fixes`). On 2026-09-28 the archive files those arrivals under 2026-09-27, where the raw CSVs are primary,
-   and the raw CSVs under 2026-09-28, where the archive is: both copies leave as `not_primary_source`. The same holds
-   after any whole-day archive gap that falls back to the raw CSVs (none today). The Mansueto edge has no such day:
-   no run is dated 2026-07-28 (playbook "Mansueto run ids date some late-evening runs to the next day").
+   stay empty; `calendar_flag` carries `known_gap_day`, and consumers must not take a headway across a gap.
+6. Handoff days lose the after-midnight arrivals of trips that started the evening before (owner accepted,
+   2026-11-29; size unmeasured; stitching is the Later item "Service date of late-evening Mansueto runs"). The raw
+   CSVs date a row by calendar day and split runs at midnight (playbook "Mansueto raw day files are calendar days,
+   not service days"); the archive uses `sched_start_date` (`cta/archive.py` `clean_fixes`). On 2026-09-28 the
+   archive files those arrivals under 2026-09-27 (raw primary) and the raw CSVs under 2026-09-28 (archive primary):
+   both leave as `not_primary_source`. Likewise after any whole-day archive gap that falls back to raw (none today).
 
 ## Thresholds and exclusions
 
@@ -121,4 +119,5 @@ case to `cta/qa_baseline.py`, and `tests/fixtures/qa_baseline.csv` stays unchang
 
 ## Open questions
 
-None. ADR-011 was accepted on 2026-11-19; the owner accepted the 2026-09-28 handoff loss (Method 6) on 2026-11-29.
+None. ADR-011 was accepted on 2026-11-19; on 2026-11-29 the owner accepted the 2026-09-28 handoff loss (Method 6)
+and kept the October hole until the archive half lands (Method 2).
