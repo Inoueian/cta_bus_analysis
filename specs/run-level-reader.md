@@ -1,8 +1,9 @@
 # Spec: Run-level reader: one source per route and service date
 
 Status: draft
-Owner: Satoru  ·  Date: 2026-11-19  ·  TODO item: Phase 1, Now — "Run-level reader: one source per route and service date ([ADR-011](DECISIONS.md)): `cta.calendar.primary_source` picks the first of archive, raw CSVs, Mansueto parquet whose declared coverage holds the date …" (full text in TODO.md)
-Tags: `kind:spec source:archive source:mansueto stage:view topic:calendar`
+Owner: Satoru  ·  Date: 2026-11-19. Revised 2026-11-29 after review: DuckDB dtypes, the 2026-09-28 handoff, `columns=`,
+named constants.  ·  TODO item: Phase 1, Next — "Run-level reader: one source per route and service date ([ADR-011](DECISIONS.md)): `cta.calendar.primary_source` picks the first of archive, raw CSVs, Mansueto parquet whose declared coverage holds the date (owner, 2026-11-19: the archive wins wherever it exists), and `cta.views.read_run_level` reads `data/route_run_level/` keeping only that source, so the 25 days the archive and the raw CSVs share (2026-09-28 to 2026-10-27 less five missing raw days) do not hold every bus twice; it also defines `STOP_KEY`. Hand-built tests only; it drops nothing on real data until the archive half below lands."
+Tags: `kind:spec source:archive source:mansueto stage:view topic:calendar topic:dedup`
 
 ## Question
 
@@ -18,7 +19,7 @@ gives analyses one reader that applies it, and names the stop key the wait-time 
 | Input | Where | Schema / keys | Notes |
 |---|---|---|---|
 | Run-level views on disk | `data/route_run_level/source=<s>/**/*.parquet` (`scripts/route_run_level.py`: `source=mansueto/pid=<pid>/year=<YYYY>.parquet`, `source=mansueto_raw/<day>.parquet`; the archive half sets its own layout under `source=archive/`) | `cta.views.RUN_LEVEL_COLUMNS` | per-source views keep overlap days for the cross-source checks |
-| Declared coverage | `cta.calendar._window` / `_coverage_reason` (`specs/calendar-module.md`) | first day, last day, missing days per source | the archive's last day and whole-day gaps need its index |
+| Declared coverage | `cta.calendar._window` / `_coverage_reason` (`specs/calendar-module.md`) | first day, last day, missing days per source | the archive's last day and whole-day gaps need its index. Scripts pass the index of a pinned manifest once one exists (playbook "Archive days do not expire; the archive itself might"). `None` is harmless today: it differs from an index only on a whole-day archive gap inside the raw-CSV window, and there is none (52 of 52 bus days, 2026-09-28 to 2026-11-18, `docs/2026-11-20-archive-retention.md`) |
 
 ## Outputs
 
@@ -26,10 +27,10 @@ gives analyses one reader that applies it, and names the stop key the wait-time 
 |---|---|---|---|
 | Priority | `cta.calendar.SOURCE_PRIORITY = (SOURCE_ARCHIVE, SOURCE_MANSUETO_RAW, SOURCE_MANSUETO)` | tuple of str | — |
 | Primary source | `cta.calendar.primary_source(service_dates, *, index=None) -> Series` | str, or None where no source's declared coverage holds the date | one per input date |
-| Rule on a frame | `cta.views.one_source_per_day(view, *, index=None) -> (DataFrame, DataFrame)` | `RUN_LEVEL_COLUMNS` and dtypes unchanged, order kept. QA: `["route"] + cta.qa.QA_COLUMNS`, one stage `primary_source` | one row per kept (run, stop) |
-| Reader | `cta.views.read_run_level(root, *, routes=None, start=None, end=None, index=None) -> (DataFrame, DataFrame)` | as `one_source_per_day`, sorted as the run-level view | as above |
+| Rule on a frame | `cta.views.one_source_per_day(view, *, index=None) -> (DataFrame, DataFrame)` | `RUN_LEVEL_COLUMNS` and dtypes unchanged, order kept. QA: `cta.views.READER_QA_COLUMNS = ["route"] + cta.qa.QA_COLUMNS`, one stage `READER_STAGE = "primary_source"`, reasons `REASON_NOT_PRIMARY_SOURCE`, `REASON_PRIMARY_SOURCE_ABSENT`, `REASON_NO_DECLARED_SOURCE` (values as in Method 2) | one row per kept (run, stop) |
+| Reader | `cta.views.read_run_level(root, *, routes=None, start=None, end=None, columns=None, index=None) -> (DataFrame, DataFrame)` | as `one_source_per_day`, restricted to `columns` (a subset of `RUN_LEVEL_COLUMNS`, kept in that order; `None` is all), `arrival_time` tz-aware UTC, sorted as the run-level view | as above |
 | Stop key | `cta.views.STOP_KEY = ["route", "direction", "stop_id"]` | — | ADR-011's definition of the stop-level view |
-| Docs | `cta/__init__.py` `views` and `calendar` lines (README "Data Model" and CLAUDE.md already state ADR-011) | — | — |
+| Docs | `cta/__init__.py` `views` and `calendar` lines; the `cta/calendar.py` docstring's "Rows are flagged, never dropped, by the views" names the reader as the exception (README "Data Model" and CLAUDE.md already state ADR-011) | — | — |
 
 ## Method
 
@@ -43,18 +44,34 @@ Prior art to copy: `cta/calendar.py` `coverage_days` (declared coverage per date
    whole-day archive gap falls back to the raw CSVs where they cover it). The rule uses declared coverage, not what
    happens to be loaded, so the same date always maps to the same source.
 2. `one_source_per_day` keeps a row when its `source` is the primary source of its `service_date`. A dropped row
-   gets one reason: `no_declared_source` (no source covers the date: rows flagged `coverage_gap` by their adapter);
+   gets one reason: `no_declared_source` (no source covers the date; such rows also carry `coverage_gap`);
    `primary_source_absent` (the primary source has no rows for that route and date, so an ingestion hole shows
-   instead of being filled); otherwise `not_primary_source`. Reasons sum to `rows_in − rows_out` per route.
-3. `read_run_level` reads `root/source=*/**/*.parquet` with DuckDB (CLAUDE.md: over ~1M rows), pushes the
-   `routes` and `start`/`end` (service date, inclusive) filters into the scan, joins a (service_date → primary
-   source) table built by `primary_source` over the dates present, and returns pandas. Its QA equals
-   `one_source_per_day` on the same rows. Per-source folders stay untouched for the cross-source checks.
+   instead of being filled); otherwise `not_primary_source`, which means another source is primary for that service
+   date, not that a copy of the row was kept (step 6). Reasons sum to `rows_in − rows_out` per route.
+3. `read_run_level` reads `root/source=*/**/*.parquet` with DuckDB (CLAUDE.md: over ~1M rows) on a connection
+   (`duckdb.connect().execute`; playbook "DuckDB 2 relations have no fetchone()"), pushes the `routes` and
+   `start`/`end` (service date, inclusive) filters into the scan, joins a (service_date → primary source) table built
+   by `primary_source` over the dates present, projects to `columns` after the rule (the scan still reads `route`,
+   `service_date` and `source` to apply it; an unknown column raises), and returns pandas. `columns` is for
+   whole-history consumers: the Mansueto history alone is 71,524,187 rows for the three routes
+   (`docs/2026-11-15-routes-8-65-66-run-level-qa.md`). After `.df()`, `arrival_time` goes through
+   `pd.to_datetime(..., utc=True)` and every column takes the dtype `pd.concat` of `pd.read_parquet` gives the same
+   files (playbook "DuckDB returns tz-aware view timestamps as naive": a `timestamp[ns, tz=UTC]` column comes back
+   naive, a `timestamp[us, tz=UTC]` one in the session zone, a scan over both naive;
+   `docs/2026-11-29-duckdb-timestamp-units.md`). Its QA equals `one_source_per_day` on the same rows. Per-source
+   folders stay untouched for the cross-source checks.
 4. `STOP_KEY` pools every pattern of a route and direction at a stop, each arrival keeping its `pattern_id`; a stop
    in both directions is two keys, a stop on two routes one key per route (ADR-011). Nothing here groups by it.
 5. Archive `known_gaps` days stay with the archive (owner, 2026-11-18): the afternoons lost 2026-10-12 to 2026-10-17
    are empty although the raw CSVs have four of those days. `calendar_flag` carries `known_gap_day`; consumers must
    not take a headway across a gap.
+6. Handoff days lose the after-midnight arrivals of trips that started the evening before, accepted. The raw CSVs date
+   a row by its calendar day and split runs at midnight (`cta/mansueto_raw.py`; playbook "Mansueto raw day files are
+   calendar days, not service days"); the archive dates it by `sched_start_date` (`cta/archive.py` `clean_fixes`).
+   On 2026-09-28 the archive files those arrivals under 2026-09-27, where the raw CSVs are primary, and the raw CSVs
+   under 2026-09-28, where the archive is: both copies leave as `not_primary_source`. The same holds on the day after
+   any whole-day archive gap that falls back to the raw CSVs (none today, Inputs). The Mansueto edge has no such day:
+   no Mansueto run is dated 2026-07-28 (playbook "Mansueto run ids date some late-evening runs to the next day").
 
 ## Thresholds and exclusions
 
@@ -75,16 +92,20 @@ None new: hand-built frames and parquet files written under `tmp_path`; a hand-b
 
 - [ ] `test_primary_source_dates`: without an index, 2026-07-27 → `mansueto`; 2026-07-28 and 2026-08-12 → None;
       2026-08-13 and 2026-09-27 → `mansueto_raw`; 2026-09-28, 2026-09-30 (raw file missing) and 2026-11-13 →
-      `archive`. With a hand-built index listing 2026-09-28 to 2026-11-12 except 2026-10-05: 2026-10-05 →
-      `mansueto_raw`, 2026-11-13 → None.
+      `archive`. With a hand-built index listing 2026-09-28 to 2026-11-12 except 2026-10-02 and 2026-10-05:
+      2026-10-05 → `mansueto_raw`; 2026-10-02 (an archive gap on a raw-missing day) and 2026-11-13 → None.
 - [ ] `test_one_source_per_day_hand_built_qa`: rows (columns exactly `RUN_LEVEL_COLUMNS`) for 2026-10-01 from `archive`
       and `mansueto_raw` on route `r1` → the raw rows are `not_primary_source`; `mansueto_raw` only on route `r2` that
       day → `primary_source_absent`; `mansueto_raw` on 2026-09-20 → kept; `mansueto` on 2026-07-28 →
       `no_declared_source`. The output never holds two sources for one (`route`, `service_date`); dtypes unchanged, a
       `mansueto` row's NaN `bracket_gap_s` still NaN; reasons sum to `rows_in − rows_out` per route.
 - [ ] `test_read_run_level_layout`: under `tmp_path`, parquet files in the script's layout for `mansueto` (one pid,
-      one year), `mansueto_raw` (two days) and `archive` (one day overlapping a raw day): `read_run_level` equals
-      `one_source_per_day` on the concatenated files, `routes` and `start`/`end` filter, and the files are unchanged.
+      one year), `mansueto_raw` (two days) and `archive` (one day overlapping a raw day), the `mansueto` file storing
+      `arrival_time` as `timestamp[ns, tz=UTC]` (the 2026-11-20 view's unit) and the others as `timestamp[us, tz=UTC]`:
+      `read_run_level` equals `one_source_per_day` on the files concatenated with `pd.read_parquet`, both the frame
+      (`assert_frame_equal`, dtypes checked, so a naive or session-zone `arrival_time` fails) and the QA table; `routes`
+      and `start`/`end` filter; `columns=["route", "arrival_time"]` returns those two columns on the same rows; the
+      files are unchanged.
 - [ ] `test_stop_key`: `STOP_KEY == ["route", "direction", "stop_id"]`; on a hand-built frame, grouping by it gives one
       key for a stop served by two patterns of a direction and two keys for a stop served by two routes.
 
