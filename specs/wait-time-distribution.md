@@ -57,8 +57,8 @@ and 3 change its method); `cta/views.py` `one_source_per_day` (a frame and a per
    64-minute gap from 14:45 puts 15 rider-minutes in hour 14. Time before a key's first arrival or after its last is not rider time.
 4. **Cells.** `hours=None`: 24 one-hour cells; `hours=[(6, 20)]`: one cell, 06:00 to 19:59. `day_type` follows the Chicago
    calendar date of the rider time (Saturday 00:30 is `Sat`, though Friday's service day): `holiday` on a `cta_holidays` date
-   (playbook "Day slices do not exclude holidays"), else the weekday's name; no days are pooled (owner, 2026-11-30: whether
-   Mon to Thu are alike is measured in step 6, not assumed). Hours are local (the fall-back day's hour 1 holds two hours).
+   (playbook "Day slices do not exclude holidays"), else the weekday's name; no days are pooled (ADR-016, owner 2026-11-30:
+   whether Mon to Thu are alike is measured in step 6, not assumed). Hours are local (the fall-back day's hour 1 holds two hours).
    Sources never pool. `n_headways`, `n_days`: headways and Chicago dates with rider time in the cell; `meets_gate` is
    `n_headways >= MIN_HEADWAYS_PER_CELL`, a flag, never a filter.
 5. **Script.** Reads one service date either side of the window (late-evening runs filed under `end` + 1, post-midnight ones
