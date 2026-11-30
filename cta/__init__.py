@@ -9,9 +9,12 @@ Modules, one per data source plus the shared layers:
 - ``archive``: Transit Alerts position archive ingest, cleaning, fix pairs, stop-arrival imputation
   (specs/archive-adapter.md).
 - ``calendar``: holidays, archive outages, declared source coverage and Mansueto freshness in one
-  place; rows are flagged, never dropped (specs/calendar-module.md).
+  place; rows are flagged, never dropped, except that ``primary_source`` names the one source the reader
+  keeps on each service date (specs/calendar-module.md, specs/run-level-reader.md).
 - ``views``: the ADR-003 run-level view from any of the three sources (``run_level_from_archive``,
-  ``run_level_from_mansueto``, ``run_level_from_mansueto_raw``).
+  ``run_level_from_mansueto``, ``run_level_from_mansueto_raw``), and ``read_run_level``, the reader
+  analyses call: one source per route and service date, with a QA table, and ``STOP_KEY``, the
+  grouping that makes the run-level rows the stop-level view (ADR-011, specs/run-level-reader.md).
 - ``qa``: the QA columns, the per-stage row builder ``qa_rows`` and ``stage_totals``; imports nothing
   from ``cta`` (specs/qa-helper.md).
 - ``qa_baseline``: the fixture QA cases, ``diff_qa`` and the baseline file behind ``scripts/qa.py`` and
