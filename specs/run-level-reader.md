@@ -143,4 +143,8 @@ file raises `FileNotFoundError` (Method 3).
   cannot reach the output either way (probed: without it a one-source `SELECT *` does return `pid`). Dropping `union_by_name`,
   the UTC normalisation, the sort or the reason split fails `test_read_run_level_layout` or its neighbours.
 - `_empty_run_level()` stores strings as `object` and `arrival_time` as `datetime64[s, UTC]`, unlike a non-empty read under
-  pandas 3 (`str`, `datetime64[ns, UTC]`); the spec asks for it as it is, so a caller that concatenates reads should expect it.
+  pandas 3 (`str`, `datetime64[ns, UTC]`); the spec asks for it as it is. Measured: `pd.concat` of an empty read with a
+  non-empty one turns the string columns from `str` into `object` and leaves `arrival_time` at `datetime64[ns, UTC]`;
+  `.dt` and `.str` still work, so no action.
+- Not yet run on real data: the ~1.3M raw rows of Method 2 are an estimate until the first read of the rebuilt
+  `data/route_run_level/` (TODO.md, wait-time item); the scale check was 2.1M synthetic rows.
