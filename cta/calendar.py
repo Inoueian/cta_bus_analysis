@@ -2,8 +2,10 @@
 and Mansueto freshness (specs/archive-adapter.md, specs/calendar-module.md, ADR-007, ADR-009).
 
 Rows are flagged, never dropped, by the views (ADR-004 consequences; specs/archive-adapter.md
-Method 7). The one exception is a consecutive-fix pair that spans a known gap, which
-``cta.archive.fix_pairs`` drops and counts, because no arrival can be interpolated across it.
+Method 7). There are two exceptions. A consecutive-fix pair that spans a known gap is dropped and counted by
+``cta.archive.fix_pairs``, because no arrival can be interpolated across it. And ``cta.views.read_run_level``
+keeps, on each service date, the rows of the one source ``primary_source`` names and counts the rest
+(ADR-011, specs/run-level-reader.md): two sources would put every bus in twice.
 
 Holiday list: CTA runs a Sunday schedule on the six holidays below (https://www.transitchicago.com/schedules/,
 quoted in docs/playbook.md, "Holidays and archive outages are flags, not drops"). CTA adds "and/or on their
@@ -13,6 +15,7 @@ Source coverage: ``source_coverage`` declares which service dates each source co
 below (the archive's upper edge and whole-day gaps from a passed ``index``); ``calendar_flag(..., source=)``
 adds ``coverage_gap`` to rows outside it and ``coverage_days`` builds a (service date, source) spine with a
 QA table, so a chart can tell "no buses" from "no data". ``_coverage_reason`` alone decides coverage.
+``primary_source`` picks, per service date, the first of ``SOURCE_PRIORITY`` whose declared coverage holds it.
 
 Freshness: ``source_freshness`` reads the download metadata that ``cta.mansueto.fetch_parquet`` and
 ``cta.mansueto_raw.fetch_day`` write (JSON only: no network, no parquet, no write) and says whether a frozen
@@ -45,6 +48,7 @@ SOURCE_MANSUETO = mansueto.SOURCE_MANSUETO
 SOURCE_MANSUETO_RAW = mansueto_raw.SOURCE_MANSUETO_RAW
 SOURCE_ARCHIVE = "archive"  # same as cta.views.SOURCE_ARCHIVE (views imports this module)
 SOURCES = (SOURCE_MANSUETO, SOURCE_MANSUETO_RAW, SOURCE_ARCHIVE)
+SOURCE_PRIORITY = (SOURCE_ARCHIVE, SOURCE_MANSUETO_RAW, SOURCE_MANSUETO)  # ADR-009: archive primary (60 s fixes against 300 s), raw CSVs fill its hole; owner 2026-11-19
 
 # The parquet edge itself is cta.mansueto.MANSUETO_DATA_EDGE (ADR-007), read at call time; the edge day is a gap.
 MANSUETO_FIRST_DAY = None  # open: parquets start per pid (2022-05-31 for 6414, 2022-08-21 for 18414); owner, 2026-11-12
@@ -199,6 +203,29 @@ def _coverage_reason(source: str, day: str, index: dict | None = None) -> str:
     if day in missing:
         return REASON_MISSING_DAY_FILE
     return ""
+
+
+def primary_source(service_dates, *, index: dict | None = None) -> pd.Series:
+    """The source to read on each service date: the first of ``SOURCE_PRIORITY`` whose declared coverage holds it.
+
+    ``service_dates`` is a Series (its index is kept) or any list of ISO dates, ``datetime.date`` or Timestamps.
+    The answer is ``None`` where no source's declared coverage holds the date, and for a null date. It is read
+    from declared coverage (``_coverage_reason``), not from what happens to be loaded, so ``index`` (as in
+    ``source_coverage``) gives the archive's last day and whole-day gaps; without it the archive is open-ended.
+    The Series has dtype ``object``: a ``str`` Series would turn ``None`` into NaN under pandas 3.
+    """
+    dates = service_dates if isinstance(service_dates, pd.Series) else pd.Series(list(service_dates), dtype="object")
+    cache: dict[str, str | None] = {}
+    chosen: list[str | None] = []
+    for value in dates:
+        if pd.isna(value):
+            chosen.append(None)
+            continue
+        day = str(value)[:10]
+        if day not in cache:
+            cache[day] = next((s for s in SOURCE_PRIORITY if not _coverage_reason(s, day, index)), None)
+        chosen.append(cache[day])
+    return pd.Series(chosen, index=dates.index, dtype="object")
 
 
 _EVIDENCE = {

@@ -1,9 +1,14 @@
 """Canonical views (ADR-003): ``run_level_from_archive``, ``run_level_from_mansueto`` and
 ``run_level_from_mansueto_raw`` produce the same run-level table (ADR-004, ADR-009) from the three sources; ``stop_sequence_index`` is the dense getpatterns ``stop_rank``
-on both (specs/mansueto-adapter.md)."""
+on both (specs/mansueto-adapter.md).
+
+Analyses read that table through ``read_run_level``, which keeps one source per route and service date
+(``one_source_per_day``, the source ``cta.calendar.primary_source`` names) and counts the rest; ``STOP_KEY`` is
+the grouping that makes the run-level rows the stop-level view (ADR-011, specs/run-level-reader.md)."""
 
 from __future__ import annotations
 
+import datetime as dt
 from pathlib import Path
 
 import duckdb
@@ -11,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from cta import archive, bustracker, calendar, mansueto, mansueto_raw, stop_validity as _stop_validity
-from cta.qa import QA_COLUMNS
+from cta.qa import QA_COLUMNS, qa_rows
 
 SOURCE_ARCHIVE = "archive"
 SOURCE_MANSUETO = mansueto.SOURCE_MANSUETO
@@ -33,6 +38,19 @@ RUN_LEVEL_COLUMNS = [
     "calendar_flag",
     "source",
 ]
+
+STOP_KEY = ["route", "direction", "stop_id"]  # ADR-011 point 1: the stop-level view is the run-level rows grouped by this key, every pattern pooled
+
+READER_STAGE = "primary_source"  # the one QA stage of the reader (specs/run-level-reader.md)
+REASON_NOT_PRIMARY_SOURCE = "not_primary_source"  # another source is primary on the row's service date; not a claim that a copy was kept
+REASON_PRIMARY_SOURCE_ABSENT = "primary_source_absent"  # the primary source has no rows for the route and date: an ingestion hole, not filled
+REASON_NO_DECLARED_SOURCE = "no_declared_source"  # no source's declared coverage holds the date (the row also carries coverage_gap)
+READER_REASONS = (REASON_NOT_PRIMARY_SOURCE, REASON_PRIMARY_SOURCE_ABSENT, REASON_NO_DECLARED_SOURCE)
+READER_QA_COLUMNS = ["route"] + QA_COLUMNS
+READER_GLOB = "source=*/**/*.parquet"  # scripts/route_run_level.py layout: a folder per source, mansueto with pid=<pid>/ below it
+_READER_SCAN = "read_parquet(?, union_by_name=true, hive_partitioning=false)"  # union_by_name: docs/2026-11-29-duckdb-timestamp-units.md; hive off: one-source roots grow a pid column
+_READER_KEYS = ["route", "service_date", "source"]  # the grain the rule and its QA are counted at
+_READER_ORDER = ["service_date", "pattern_id", "run_id", "stop_sequence_index"]  # the sort of each adapter's view
 
 
 LEGACY_TRIP_COLUMNS = {
@@ -308,3 +326,166 @@ def run_level_from_mansueto_raw(
         days, pids, csv_dir=csv_dir, pattern_stops=pattern_stops, pattern_cache_dir=pattern_cache_dir, con=con
     )
     return view
+
+
+# --- one source per route and service date (ADR-011, specs/run-level-reader.md) ---------------------
+
+
+def _empty_reader_qa() -> pd.DataFrame:
+    qa = pd.DataFrame({c: pd.Series(dtype="object") for c in READER_QA_COLUMNS})
+    for c in ("rows_in", "rows_out", "count"):
+        qa[c] = qa[c].astype("int64")
+    return qa
+
+
+def _check_keys(groups: pd.DataFrame) -> None:
+    """Raise unless every (route, service_date, source) key is present: a null key would leave the QA counting fewer rows than were read."""
+    if groups[_READER_KEYS].isna().any().any():
+        raise ValueError(f"run-level rows need a {', '.join(_READER_KEYS)} on every row")
+
+
+def _label_groups(groups: pd.DataFrame, index: dict | None) -> pd.DataFrame:
+    """``groups`` (one row per distinct route, service_date and source, with its row count ``n``) plus ``keep`` and ``reason``.
+
+    A group is kept when its source is the primary source of its date. A dropped group gets one reason
+    (Method 2): ``no_declared_source`` when no source covers the date; else ``primary_source_absent`` when the
+    primary source has no rows for that route and date; else ``not_primary_source``.
+    """
+    dates = list(dict.fromkeys(groups["service_date"]))
+    primary = dict(zip(dates, calendar.primary_source(dates, index=index)))
+    routes, days, sources = list(groups["route"]), list(groups["service_date"]), list(groups["source"])
+    wanted = [primary[d] for d in days]
+    served = {(r, d) for r, d, s, p in zip(routes, days, sources, wanted) if s == p}  # route-dates the primary source has rows for
+    keep, reason = [], []
+    for r, d, s, p in zip(routes, days, sources, wanted):
+        if p is None:
+            keep.append(False)
+            reason.append(REASON_NO_DECLARED_SOURCE)
+        elif s == p:
+            keep.append(True)
+            reason.append(None)
+        else:
+            keep.append(False)
+            reason.append(REASON_NOT_PRIMARY_SOURCE if (r, d) in served else REASON_PRIMARY_SOURCE_ABSENT)
+    return groups.assign(keep=np.array(keep, dtype=bool), reason=pd.Series(reason, index=groups.index, dtype="object"))
+
+
+def _reader_qa(labeled: pd.DataFrame) -> pd.DataFrame:
+    """The QA table of ``_label_groups`` output: one stage, one row per route and non-zero reason (``cta.qa.qa_rows``)."""
+    rows = []
+    for route, part in labeled.groupby("route", sort=True):
+        dropped = part.loc[~part["keep"]].groupby("reason")["n"].sum()
+        counts = {r: int(dropped.get(r, 0)) for r in READER_REASONS}
+        rows_in, rows_out = int(part["n"].sum()), int(part.loc[part["keep"], "n"].sum())
+        rows += [{"route": str(route), **row} for row in qa_rows(READER_STAGE, rows_in, rows_out, counts)]
+    if not rows:
+        return _empty_reader_qa()
+    qa = pd.DataFrame(rows, columns=READER_QA_COLUMNS)
+    for c in ("rows_in", "rows_out", "count"):
+        qa[c] = qa[c].astype("int64")
+    return qa
+
+
+def one_source_per_day(view: pd.DataFrame, *, index: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Keep each row whose ``source`` is the primary source of its ``service_date`` (``cta.calendar.primary_source``).
+
+    ``view`` is a run-level frame (``RUN_LEVEL_COLUMNS``). The first frame holds the kept rows in their order, with
+    the input's index labels and dtypes; the second is the QA table (``READER_QA_COLUMNS``, stage ``READER_STAGE``):
+    per route, rows in, rows out and one count per dropped reason (``READER_REASONS``), summing to rows in - rows out.
+    ``index`` is the archive index of ``cta.calendar.source_coverage``. Nothing is filled from another source.
+    """
+    _check_keys(view)
+    groups = view.groupby(_READER_KEYS, sort=False).size().rename("n").reset_index()
+    labeled = _label_groups(groups, index)
+    kept = labeled.loc[labeled["keep"], ["service_date", "source"]]
+    mask = pd.MultiIndex.from_arrays([view["service_date"], view["source"]]).isin(list(zip(kept["service_date"], kept["source"])))
+    return view[mask], _reader_qa(labeled)
+
+
+def _iso_day(value, name: str) -> str:
+    try:
+        return dt.date.fromisoformat(str(value)[:10]).isoformat()
+    except ValueError:
+        raise ValueError(f"{name} must be an ISO date (YYYY-MM-DD), got {value!r}") from None
+
+
+def _scan_filter(routes, start, end, alias: str = "") -> tuple[str, list]:
+    """The WHERE clause and parameters of the route and date filters; ``start`` and ``end`` are inclusive."""
+    prefix = f"{alias}." if alias else ""
+    clauses, params = [], []
+    if routes is not None:
+        wanted = [str(r) for r in dict.fromkeys([routes] if isinstance(routes, str) else routes)]
+        clauses.append(f"{prefix}route IN ({', '.join('?' for _ in wanted)})" if wanted else "FALSE")  # an empty list matches nothing
+        params += wanted
+    if start is not None:
+        clauses.append(f"{prefix}service_date >= ?")
+        params.append(_iso_day(start, "start"))
+    if end is not None:
+        clauses.append(f"{prefix}service_date <= ?")
+        params.append(_iso_day(end, "end"))
+    return ("WHERE " + " AND ".join(clauses)) if clauses else "", params
+
+
+def _reader_columns(columns) -> list[str]:
+    if columns is None:
+        return list(RUN_LEVEL_COLUMNS)
+    asked = [columns] if isinstance(columns, str) else list(columns)
+    unknown = [c for c in asked if c not in RUN_LEVEL_COLUMNS]
+    if unknown:
+        raise ValueError(f"unknown run-level column(s) {unknown}; columns must be a subset of {RUN_LEVEL_COLUMNS}")
+    if not asked:
+        raise ValueError("columns is empty; pass None for every column")
+    return [c for c in RUN_LEVEL_COLUMNS if c in asked]
+
+
+def read_run_level(
+    root: Path,
+    *,
+    routes: list[str] | None = None,
+    start: str | None = None,
+    end: str | None = None,
+    columns: list[str] | None = None,
+    index: dict | None = None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The run-level view under ``root`` (``source=*/**/*.parquet``) with one source per route and service date, and its QA.
+
+    The reader every analysis calls (ADR-011): rows of the other sources are counted, never used, so the days the
+    archive and the raw CSVs share do not hold every bus twice. The frame equals ``one_source_per_day`` of the files
+    read together, restricted to ``columns`` (a subset of ``RUN_LEVEL_COLUMNS``, kept in that order; ``None`` is all),
+    sorted by service date, pattern, run and stop with the index reset, ``arrival_time`` tz-aware UTC. The QA table is
+    ``one_source_per_day``'s on the same rows. ``routes`` is a list of route ids, ``start`` and ``end`` are inclusive
+    ISO dates, ``index`` is the archive index of ``cta.calendar.source_coverage``. A result with no rows is
+    ``_empty_run_level()`` (restricted to ``columns``) with its QA table; a root with no parquet file raises ``FileNotFoundError``.
+    """
+    wanted = _reader_columns(columns)
+    files = [str(p) for p in sorted(Path(root).glob(READER_GLOB))]
+    if not files:
+        raise FileNotFoundError(f"no run-level parquet file under {root} (looked for {READER_GLOB})")
+    where, params = _scan_filter(routes, start, end)
+    con = duckdb.connect()
+    try:
+        counts = con.execute(
+            f"SELECT route, service_date, source, count(*) AS n FROM {_READER_SCAN} {where} GROUP BY ALL", [files] + params
+        ).df()
+        if counts.empty:
+            return _empty_run_level()[wanted], _empty_reader_qa()
+        _check_keys(counts)
+        labeled = _label_groups(counts, index)
+        qa = _reader_qa(labeled)
+        kept = labeled.loc[labeled["keep"], ["service_date", "source"]].drop_duplicates()  # the (date -> primary source) table
+        if kept.empty:
+            return _empty_run_level()[wanted], qa
+        where_s, params_s = _scan_filter(routes, start, end, alias="s")
+        out = con.execute(
+            f"""SELECT {', '.join('s.' + c for c in wanted)} FROM {_READER_SCAN} AS s
+                JOIN (SELECT unnest(?::VARCHAR[]) AS service_date, unnest(?::VARCHAR[]) AS source) AS k
+                  ON s.service_date = k.service_date AND s.source = k.source
+                {where_s}
+                ORDER BY {', '.join('s.' + c for c in _READER_ORDER)}""",
+            [files, kept["service_date"].tolist(), kept["source"].tolist()] + params_s,
+        ).df()
+    finally:
+        con.close()
+    if "arrival_time" in out.columns:  # DuckDB returns it naive (ns) or in the session zone (us); the instant is right either way
+        out["arrival_time"] = pd.to_datetime(out["arrival_time"], utc=True)
+    return out, qa

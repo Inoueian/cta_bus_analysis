@@ -1,8 +1,9 @@
 # Spec: Run-level reader: one source per route and service date
 
-Status: draft
+Status: done (implemented 2026-11-30 on branch `claude/optimistic-fermi-mgba5l`; notes at the end)
 Owner: Satoru  ·  Date: 2026-11-19. Revised 2026-11-29 after four reviews: DuckDB dtypes, `union_by_name` and hive
-detection, the 2026-09-28 handoff, the October hole, empty results, `columns=`, `None` dtype, sort keys.  ·  TODO item: Phase 1, Next — "Run-level reader: one source per route and service date ([ADR-011](DECISIONS.md)): `cta.calendar.primary_source` picks the first of archive, raw CSVs, Mansueto parquet whose declared coverage holds the date (owner, 2026-11-19: the archive wins wherever it exists), and `cta.views.read_run_level` reads `data/route_run_level/` keeping only that source, so the 25 days the archive and the raw CSVs share (2026-09-28 to 2026-10-27 less five missing raw days) do not hold every bus twice; it also defines `STOP_KEY`. Hand-built tests only. Until the archive half below lands, the raw-CSV rows of those 25 days leave as `primary_source_absent`, so the reader has no data from 2026-09-28 to 2026-10-27 (ADR-011 point 2: not filled from another source; owner kept the hole 2026-11-29, `specs/run-level-reader.md` Method 2)."
+detection, the 2026-09-28 handoff, the October hole, empty results, `columns=`, `None` dtype, sort keys. Ready
+2026-11-30 (owner asked for it): `/spec` review checklist passes; one gap fixed, the QA table's grain.  ·  TODO item: Phase 1, Next — "Run-level reader: one source per route and service date ([ADR-011](DECISIONS.md)): `cta.calendar.primary_source` picks the first of archive, raw CSVs, Mansueto parquet whose declared coverage holds the date (owner, 2026-11-19: the archive wins wherever it exists), and `cta.views.read_run_level` reads `data/route_run_level/` keeping only that source, so the 25 days the archive and the raw CSVs share (2026-09-28 to 2026-10-27 less five missing raw days) do not hold every bus twice; it also defines `STOP_KEY`. Hand-built tests only. Until the archive half below lands, the raw-CSV rows of those 25 days leave as `primary_source_absent`, so the reader has no data from 2026-09-28 to 2026-10-27 (ADR-011 point 2: not filled from another source; owner kept the hole 2026-11-29, `specs/run-level-reader.md` Method 2)."
 Tags: `kind:spec source:archive source:mansueto stage:view topic:calendar topic:dedup`
 
 ## Question
@@ -27,7 +28,7 @@ gives analyses one reader that applies it, and names the stop key the wait-time 
 |---|---|---|---|
 | Priority | `cta.calendar.SOURCE_PRIORITY = (SOURCE_ARCHIVE, SOURCE_MANSUETO_RAW, SOURCE_MANSUETO)` | tuple of str | — |
 | Primary source | `cta.calendar.primary_source(service_dates, *, index=None) -> Series` | dtype `object` (a `str` Series turns `None` into NaN under pandas 3; `cta.calendar.source_coverage` does the same), the input's index, `None` where no source's declared coverage holds the date | one per input date |
-| Rule on a frame | `cta.views.one_source_per_day(view, *, index=None) -> (DataFrame, DataFrame)` | `RUN_LEVEL_COLUMNS` and dtypes unchanged, order kept. QA: `cta.views.READER_QA_COLUMNS = ["route"] + cta.qa.QA_COLUMNS`, one stage `READER_STAGE = "primary_source"`, reasons `REASON_NOT_PRIMARY_SOURCE`, `REASON_PRIMARY_SOURCE_ABSENT`, `REASON_NO_DECLARED_SOURCE` (values as in Method 2) | one row per kept (run, stop) |
+| Rule on a frame | `cta.views.one_source_per_day(view, *, index=None) -> (DataFrame, DataFrame)` | `RUN_LEVEL_COLUMNS` and dtypes unchanged, order kept. QA: `cta.views.READER_QA_COLUMNS = ["route"] + cta.qa.QA_COLUMNS`, one stage `READER_STAGE = "primary_source"`, reasons `REASON_NOT_PRIMARY_SOURCE`, `REASON_PRIMARY_SOURCE_ABSENT`, `REASON_NO_DECLARED_SOURCE` (values as in Method 2) | frame: one row per kept (run, stop), index labels kept; QA: one row per route, stage and reason (one `None` reason row for a route that lost nothing, as `cta.qa.qa_rows`) |
 | Reader | `cta.views.read_run_level(root, *, routes=None, start=None, end=None, columns=None, index=None) -> (DataFrame, DataFrame)` | as `one_source_per_day`, restricted to `columns` (a subset of `RUN_LEVEL_COLUMNS`, kept in that order; `None` is all), `arrival_time` tz-aware UTC, sorted by `service_date`, `pattern_id`, `run_id`, `stop_sequence_index` with the index reset, as each adapter sorts its view. `start`/`end` are ISO date strings, as `service_date` is | as above |
 | Stop key | `cta.views.STOP_KEY = ["route", "direction", "stop_id"]` | — | ADR-011's definition of the stop-level view |
 | Docs | `cta/__init__.py` `views` and `calendar` lines; the `cta/calendar.py` docstring's "Rows are flagged, never dropped, by the views" names the reader as the exception (README "Data Model" and CLAUDE.md already state ADR-011) | — | — |
@@ -129,3 +130,21 @@ case to `cta/qa_baseline.py`, and `tests/fixtures/qa_baseline.csv` stays unchang
 None. ADR-011 was accepted on 2026-11-19; on 2026-11-29 the owner accepted the 2026-09-28 handoff loss (Method 6)
 and kept the October hole until the archive half lands (Method 2). Assumed, not objected to: a root with no parquet
 file raises `FileNotFoundError` (Method 3).
+
+## Implementation notes (2026-11-30)
+
+- Where the spec was silent: `routes=[]` matches nothing and a bare string is one route; `columns=[]`, an unknown column and a
+  malformed `start` or `end` raise `ValueError`; a null `route`, `service_date` or `source` raises `ValueError` (the QA would
+  count fewer rows than were read); `primary_source` gives `None` for a null date and takes a Series or any list of dates.
+- The files are listed with `Path.glob("source=*/**/*.parquet")` and passed to DuckDB as a list, so the `FileNotFoundError`
+  check does not depend on DuckDB's own error. `one_source_per_day` and the reader share `_label_groups`, so their QA tables
+  agree by construction; the reader scans twice (counts, then the kept rows) and never holds the dropped sources' rows.
+- `hive_partitioning=false` is a guard no test can see: the reader selects `RUN_LEVEL_COLUMNS` by name, so a `pid` column
+  cannot reach the output either way (probed: without it a one-source `SELECT *` does return `pid`). Dropping `union_by_name`,
+  the UTC normalisation, the sort or the reason split fails `test_read_run_level_layout` or its neighbours.
+- `_empty_run_level()` stores strings as `object` and `arrival_time` as `datetime64[s, UTC]`, unlike a non-empty read under
+  pandas 3 (`str`, `datetime64[ns, UTC]`); the spec asks for it as it is. Measured: `pd.concat` of an empty read with a
+  non-empty one turns the string columns from `str` into `object` and leaves `arrival_time` at `datetime64[ns, UTC]`;
+  `.dt` and `.str` still work, so no action.
+- Not yet run on real data: the ~1.3M raw rows of Method 2 are an estimate until the first read of the rebuilt
+  `data/route_run_level/` (TODO.md, wait-time item); the scale check was 2.1M synthetic rows.
