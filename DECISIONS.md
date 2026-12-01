@@ -10,6 +10,46 @@ Statuses:
 
 ---
 
+## ADR-017: A distribution cell carries its day count and an interval, not a size gate
+Date: 2026-12-01
+Status: Accepted (amends ADR-016; does not supersede it)
+
+### Context
+
+ADR-016 point 5 kept the wait spec's per-cell gate (`MIN_HEADWAYS_PER_CELL`, 30 headways) as a flag. With cells by day of the
+week, and route 65 starting at 2026-07-01 (`RETIRED_PID_FREE_FROM`), a route 65 cell from the Mansueto history holds 3 or 4
+service days, and almost none reaches 30 headways. The owner asked to quantify the uncertainty instead of hiding it. The
+measurement (`docs/2026-12-01-route-65-wait-uncertainty.md`, `notebooks/route_65_wait_uncertainty.ipynb`) found three
+things. First, the service day is the unit: one day's headways share its
+traffic and bunching, so a count of headways overstates what a cell knows. Second, a t-interval on the cell's mean, built
+from the spread of its per-day values, contains the value from 15 days in 90% of draws at 3 or 4 days, 93% at 6 and 96% at 8.
+Third, a rule that keeps only narrow intervals selects lucky cells: among draws a 25% width rule keeps, coverage is 70% at 3
+days and 79% at 4. A count of days has no such selection. The owner chose on 2026-12-01 to drop the gate and carry the interval.
+
+### Decision
+
+1. Every wait and travel-time cell carries `n_days`, the service days with data in it, and an interval on its central
+   statistic computed with the service day as the unit. For waits: a t-interval at `WAIT_INTERVAL_LEVEL` (0.95) on the
+   rider-weighted mean wait, its lower bound not below 0, none when `n_days` is 1 (`specs/wait-time-distribution.md` Method 4).
+   The travel-time spec defines its interval on the same unit.
+2. No cell is dropped or flagged for its size, whether by a count of headways or runs or by the width of its interval. This
+   replaces ADR-016 point 5.
+3. Where a comparison needs a minimum sample, it is a named count of days with its evidence, used by that comparison only:
+   `MIN_DAYS_FOR_COMPARISON` (8) for the Mon to Thu likeness check (`specs/wait-time-real-data.md`).
+4. The interval covers the sampling of days only, not runs missing from the view or gaps that may be artefacts. Notes and
+   displays say so, and state its measured coverage at few days (about 90% at 3 or 4).
+
+### Consequences
+
+Route 65's waits can be shown from July 2026 alone, each cell with an honest width, instead of being hidden. Every display of a
+cell needs room for its interval and day count, which the Phase 2 frontend item inherits; the rule for greying out or hiding
+cells is a Phase 2 display choice, made with these numbers in hand. Percentiles and shares carry `n_days` but no interval. The
+wait real-data spec repeats the coverage check on routes 8 and 66, where days are plenty. Fallback: if that check finds coverage
+well below the level at the day counts the app will show, a new ADR changes the interval (a variance borrowed across cells, or
+a bootstrap over days), not the gate.
+
+---
+
 ## ADR-016: Wait and travel-time distributions are grouped by day of the week plus holiday
 Date: 2026-11-30
 Status: Accepted
