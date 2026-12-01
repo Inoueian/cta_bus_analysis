@@ -32,7 +32,7 @@ playbook gotcha "Holidays and archive outages are flags, not drops"), so a holid
 ### Decision
 
 1. Wait-time and travel-time distributions are computed in cells by **day type**, one of `Mon`, `Tue`, `Wed`, `Thu`,
-   `Fri`, `Sat`, `Sun`, `holiday` (`cta.waits.DAY_TYPES`, `specs/wait-time-distribution.md`; the travel-time spec reuses it).
+   `Fri`, `Sat`, `Sun`, `holiday` (`cta.calendar.DAY_TYPES`, `specs/wait-time-distribution.md`; the travel-time spec reuses it).
 2. `holiday` is a date `cta.calendar.cta_holidays` returns, and it takes precedence over the weekday. Observed weekdays of a
    weekend holiday are not flagged and keep their weekday (playbook, same gotcha: 2026-07-03 counts as `Fri`).
 3. A cell's day is the America/Chicago calendar date of the moment the distribution describes, not the run's
