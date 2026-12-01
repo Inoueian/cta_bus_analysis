@@ -34,6 +34,7 @@ One line per note, newest first. `/finding` adds a line when it writes a note.
 
 | Note | Tags | One line |
 |---|---|---|
+| `2026-12-01-route-65-wait-uncertainty.md` | `kind:measurement source:mansueto topic:metrics topic:thresholds` | Route 65 day-of-week wait cells from July 2026 hold 3 or 4 days: daytime half-widths 0.9 to 3.0 min on weekdays; the day-level t interval covers the 15-day value in 90% (3 or 4 days) to 96% (8) of subsets, but only 70% to 79% among cells a 25% width rule keeps; Mon to Thu means move by month (east 10.9, 12.0, 12.7); 12% to 14% of rider time is in gaps over 45 min; `floor("h")` raises on the fall-back hour |
 | `2026-11-29-duckdb-timestamp-units.md` | `kind:measurement stage:view topic:timezone` | On DuckDB 2.0.1, `.df()` returns a `timestamp[ns, tz=UTC]` parquet column (the view's unit) naive, UTC clock time, in any session zone; `timestamp[us, tz=UTC]` comes back tz-aware in the session zone; a scan over both takes the first file's type unless `union_by_name=true`. `pd.to_datetime(col, utc=True)` fixes the zone in every case. Sharpens the gotcha "DuckDB returns tz-aware view timestamps as naive" |
 | `2026-11-28-routes-8-65-66-stop-validity-qa.md` | `kind:qa source:mansueto stage:view topic:qa-table topic:pattern-catalog` | Windows applied to the full Mansueto history of routes 8, 65, 66: 1,850,766 of 71,524,187 rows leave (`stop_before_valid_from` 1,840,371, `stop_not_served` 10,289, `run_unobserved` 108 rows), none on route 65; the unwindowed build reproduces the 2026-11-15 QA; the review's date moves change 2,760 arrivals, its added windows and interval 134,918 |
 | `2026-11-28-intersection-centre-and-drop.md` | `kind:measurement source:mansueto source:gtfs topic:pattern-catalog topic:calendar` | From the centre of Halsted, Grand & Milwaukee, route 8 northbound's first detour shows no stop at the intersection (no 50 ft stretch within 100 ft over 3 s, against 14 to 27 s at a stop). Dropping unobserved arrivals (ADR-015) adds one run, since every stop the pings skipped is already windowed. Mansueto's arrivals past a detour follow the bus (within 11 s of GPS on 2025-10-14) |
@@ -329,6 +330,27 @@ Tags: `kind:gotcha source:bustracker stage:fetch topic:process`
 - Symptom: a fresh cloud container has no `.env` in the repository root, so Rule 5 ("secrets come from `.env`") reads as if `CTA_API_KEY` were missing.
 - Cause: the cloud environment sets `CTA_API_KEY` as an environment variable. `cta.bustracker.load_dotenv` returns early when there is no `.env` and otherwise only sets variables that are not already set, so the variable is what `getpatterns` calls use (24 live calls on 2026-11-21 with no `.env`).
 - Fix: check `os.environ` before concluding the key is missing; never print it. Keys for other hosts (Transit.land) are network secrets the session proxy injects, not variables.
+
+### A rule that keeps only narrow intervals keeps the luckiest cells
+Tags: `kind:gotcha stage:figure topic:metrics topic:thresholds`
+- Symptom: cells built from 3 or 4 service days pass a "half-width at most X% of the mean" rule, then disagree with the value
+  from more days far more often than their 95% interval promised.
+- Cause: with few days a cell's spread is itself a noisy estimate, and the rule keeps the cells whose days happened to agree.
+  On route 65, among draws a 25% rule keeps, the interval covers the 15-day value in 70% (3 days) and 79% (4), against 90%
+  over all draws; from 8 days, 95% (`docs/2026-12-01-route-65-wait-uncertainty.md`).
+- Fix: do not gate or flag cells on interval width. Carry the day count and the interval (ADR-017); where a comparison needs a
+  minimum, use a named count of days (`MIN_DAYS_FOR_COMPARISON`, `specs/wait-time-real-data.md`). Nothing in `cta/` computes the
+  interval yet: `specs/wait-time-distribution.md` Method 4.
+
+### `Timestamp.floor("h")` raises on Chicago's repeated fall-back hour
+Tags: `kind:gotcha stage:view topic:timezone`
+- Symptom: code that cuts tz-aware Chicago times at clock hours fails with `ValueError` on a run whose window holds a first
+  Sunday of November (2022-11-06, 2023-11-05, 2024-11-03, 2025-11-02 in the Mansueto history).
+- Cause: 01:00 to 02:00 happens twice that night; pandas cannot floor an ambiguous local time (checked on 2025-11-02 01:30 CDT
+  and CST, `notebooks/route_65_wait_uncertainty.ipynb` section 9).
+- Fix: cut at UTC hour boundaries, which are Chicago's clock-hour boundaries because its offsets are whole hours, then take each
+  piece's Chicago date and hour; the repeated hour becomes one cell of two clock hours. `specs/wait-time-distribution.md`
+  Method 3; nothing in `cta/` does it yet.
 
 ## Patterns
 
