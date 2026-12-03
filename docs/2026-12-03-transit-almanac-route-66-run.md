@@ -95,9 +95,11 @@ At peak, route 66 is the 11th slowest of all routes (7.5 mph). Route 124 Navy Pi
   - "Mean deviation" is in seconds (52.204 shows as +0:52).
   - "Along the route" and "Gap to next stop" are in metres (192 shows as 630 ft).
   - "Speed, mph" is in mph.
-- **Only the basemap needs another host.** `tiles.openfreemap.org` is not allowed in the cloud environment, so the
-  map draws speeds without streets. Every number and chart loads from `transitalmanac.app`,
-  `data.transitalmanac.app` and `data.chicagotransitalerts.app`.
+- **The numbers need three hosts.** Every number and chart loads from `transitalmanac.app`,
+  `data.transitalmanac.app` and `data.chicagotransitalerts.app`. The basemap comes from `tiles.openfreemap.org`,
+  which answers curl with 200 here. In the first runs the page said "The street basemap could not load" and drew
+  speeds without streets; a later screenshot showed street labels. The cause, a timing or WebGL matter in
+  headless Chromium, is not established, and it touches no number.
 
 ## How to re-check
 
