@@ -21,7 +21,9 @@ gotcha of our own: reduced-polling windows (below).
   `bedb52d9…5082a`, `generated_at` 2026-12-02T08:40Z, 65 days from 2026-09-28 to 2026-12-01). No day file was
   downloaded.
 - Their CTA timetable mirror `data.transitalmanac.app/compat/v1/schedules.json` was refused by the cloud
-  environment's proxy (host not allowed), so what it holds for CTA is not checked.
+  environment's proxy (host not allowed), so what it holds for CTA is not checked (corrected 2026-12-03: the host
+  was allowed later that day; the mirror is CTA's GTFS unchanged, in two versions, see
+  `docs/2026-12-03-transit-almanac-cta-schedule-mirror.md`).
 
 How it compares with us. Their side is their code and docs, which we read but did not run:
 
