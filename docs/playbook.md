@@ -342,7 +342,7 @@ Tags: `kind:gotcha source:archive stage:clean topic:calendar`
 Tags: `kind:gotcha source:archive stage:impute topic:metrics`
 - Symptom: a run has arrivals before and after a stretch of stops but none inside it. A stop's random-arrival wait reads high on archive days, though its buses ran.
 - Cause: `cta.archive.fix_pairs` drops pairs over `MAX_BRACKET_GAP_S` (180 s, the scorecard's speed rule) before `impute_arrivals`, so stops a dropped pair crossed get no arrival. On 2026-10-29 that is 347 holes more than a 300 s cap would leave. The waits at those stops read up to 31% high, and they cluster where reports regularly go quiet (route 4 Northbound leaving 111th Street; `docs/2026-12-03-archive-bracket-cap-arrival-holes.md`).
-- Fix: nothing in `cta/` handles it, and no TODO item exists yet (the owner deferred one on 2026-12-03). Before reading waits from archive days, count holes per run as the note's "How to re-check" does. Changing the cap or the arrivals is Rule 2.
+- Fix: nothing in `cta/` handles it yet (TODO.md Foundation, "Settle how archive arrivals treat fix pairs over 180 s"). Before reading waits from archive days, count holes per run as the note's "How to re-check" does. Changing the cap or the arrivals is Rule 2.
 
 ## Patterns
 
