@@ -34,6 +34,7 @@ One line per note, newest first. `/finding` adds a line when it writes a note.
 
 | Note | Tags | One line |
 |---|---|---|
+| `2026-12-03-gtfsrt-dashboard-review.md` | `kind:measurement source:archive source:gtfs stage:impute topic:metrics` | MisterClean/gtfsrt-dashboard (Transit Almanac, MIT, the scorecard's browser-only successor) reads this archive's v2 manifest and joins CTA bus runs to GTFS trips on (`sched_start_date`, `sched_start_sec`, pid = last five digits of `shape_id`), read at commit `a38e82b`. It map-matches to GTFS shapes instead of using `pdist`, counts departures 25 m past the stop with a 300 s bracket, and computes excess wait with headway exclusions and a 20/100-event sample rule. CTA is a day old there and not in its validation. The manifest's `known_gaps` hold 24.6 h of "Reduced polling" on 2026-11-04/05, which `cta.archive.fix_pairs` would drop whole |
 | `2026-11-29-duckdb-timestamp-units.md` | `kind:measurement stage:view topic:timezone` | On DuckDB 2.0.1, `.df()` returns a `timestamp[ns, tz=UTC]` parquet column (the view's unit) naive, UTC clock time, in any session zone; `timestamp[us, tz=UTC]` comes back tz-aware in the session zone; a scan over both takes the first file's type unless `union_by_name=true`. `pd.to_datetime(col, utc=True)` fixes the zone in every case. Sharpens the gotcha "DuckDB returns tz-aware view timestamps as naive" |
 | `2026-11-28-routes-8-65-66-stop-validity-qa.md` | `kind:qa source:mansueto stage:view topic:qa-table topic:pattern-catalog` | Windows applied to the full Mansueto history of routes 8, 65, 66: 1,850,766 of 71,524,187 rows leave (`stop_before_valid_from` 1,840,371, `stop_not_served` 10,289, `run_unobserved` 108 rows), none on route 65; the unwindowed build reproduces the 2026-11-15 QA; the review's date moves change 2,760 arrivals, its added windows and interval 134,918 |
 | `2026-11-28-intersection-centre-and-drop.md` | `kind:measurement source:mansueto source:gtfs topic:pattern-catalog topic:calendar` | From the centre of Halsted, Grand & Milwaukee, route 8 northbound's first detour shows no stop at the intersection (no 50 ft stretch within 100 ft over 3 s, against 14 to 27 s at a stop). Dropping unobserved arrivals (ADR-015) adds one run, since every stop the pings skipped is already windowed. Mansueto's arrivals past a detour follow the bus (within 11 s of GPS on 2025-10-14) |
@@ -169,7 +170,7 @@ Tags: `kind:gotcha source:archive stage:clean topic:calendar`
 - Cause: the six Sunday-schedule holidays and the archive `known_gaps` windows are easy to hard-code.
 - Source of the list: CTA's schedules page, `https://www.transitchicago.com/schedules/`, quoted by the owner on 2026-11-13: "Sunday schedules apply on New Year’s Day, Memorial Day, Independence Day, Labor Day, Thanksgiving and Christmas (and/or on their dates of observance)." The six names match `cta.calendar.cta_holidays` exactly. The vault note the code used to cite (`cta-holiday-schedule-filtering`, migrated 2026-11-13) held no list.
 - Open: "and/or on their dates of observance". `cta_holidays` flags the holiday's own date only. When a fixed-date holiday falls on a weekend, CTA may run a Sunday schedule on the observed weekday as well or instead, and that day is not flagged. The first case in our data: Independence Day 2026 was a Saturday, so Friday 2026-07-03 may have run a Sunday schedule; it is inside the Mansueto history and inside the 2026-06-28 to 2026-07-28 kept-PIDs window, counted as a Friday. Whether it did is not measured (a Sunday-like trip count on that day would show it). Adding observed days changes the list, which is Rule 2 (`specs/calendar-module.md` leaves it out of scope).
-- Fix: `cta.calendar.calendar_flag` labels each service date (`holiday:<name>`, `known_gap_day`, and with `source=` also `coverage_gap` for a date outside that source's declared coverage; the views pass their source); pairs that span a `known_gaps` window are dropped as `spans_known_gap`, the day itself stays. Exclusions and coverage windows live only in `cta/calendar.py`.
+- Fix: `cta.calendar.calendar_flag` labels each service date (`holiday:<name>`, `known_gap_day`, and with `source=` also `coverage_gap` for a date outside that source's declared coverage; the views pass their source); pairs that span a `known_gaps` window are dropped as `spans_known_gap`, the day itself stays; that includes reduced-polling windows (gotcha "Archive known gaps include reduced-polling windows, not only outages"). Exclusions and coverage windows live only in `cta/calendar.py`.
 
 ### `getpatterns` has a daily budget
 Tags: `kind:gotcha source:bustracker stage:fetch topic:budget`
@@ -243,7 +244,7 @@ Tags: `kind:gotcha source:mansueto stage:view`
 Tags: `kind:gotcha source:archive stage:fetch topic:fixtures`
 - Symptom: `cta.archive.fetch_index` returns a dict with only `manifest_version`, `path`, `sha256` and `bytes`; `day_file_meta` raises `KeyError: 'days'`; a day file is a `.parquet`, which `ingest_day` cannot read.
 - Cause: since 2026-11-03 (publisher's data changelog, `https://chicagotransitalerts.app/data/CHANGELOG.md`; every earlier day was converted) the archive publishes a small pointer at `positions/index.json` to a content-addressed manifest (`positions/manifests/<sha256>.json`, `manifest_version` 2) and zstd parquet day files (`positions/bus/YYYY/MM/<day>.<sha256>.parquet`). The manifest still has `days`, `known_gaps` and `timezone`; the twelve bus field names equal `cta.archive.BUS_SCHEMA`; 2026-10-29 has the same 1,083,422 rows as under the v1 index (`docs/2026-11-13-routes-8-65-66-eda.md`).
-- Fix: nothing in `cta/` reads the new format yet (TODO.md Foundation, "Archive adapter reads the v2 manifest"); the committed v1 fixture still passes, so tests do not show it. The v1 `.ndjson.gz` day files still resolve on 2026-11-20 but "will be removed later", so `scripts/build_archive_fixtures.py` cannot rebuild that fixture; cut new archive fixtures from the parquet (`docs/2026-11-20-archive-retention.md`). Until then read a day as `notebooks/eda_routes_8_65_66.ipynb` section 1.3 does: `cta.archive.run_curl` for the pointer, the manifest and the day file, `file_sha256` against the published hashes, DuckDB `read_parquet`.
+- Fix: nothing in `cta/` reads the new format yet (TODO.md Foundation, "Archive adapter reads the v2 manifest"); the committed v1 fixture still passes, so tests do not show it. The v1 `.ndjson.gz` day files still resolve on 2026-11-20 but "will be removed later", so `scripts/build_archive_fixtures.py` cannot rebuild that fixture; cut new archive fixtures from the parquet (`docs/2026-11-20-archive-retention.md`). Until then read a day as `notebooks/eda_routes_8_65_66.ipynb` section 1.3 does: `cta.archive.run_curl` for the pointer, the manifest and the day file, `file_sha256` against the published hashes, DuckDB `read_parquet`. A complete v2 reader to model the adapter on: pattern "Read the archive v2 manifest".
 
 ### A detour keeps the pid and changes its geometry
 Tags: `kind:gotcha source:bustracker source:archive stage:impute topic:pattern-catalog`
@@ -292,7 +293,7 @@ Tags: `kind:gotcha source:gtfs stage:fetch topic:network topic:budget`
 Tags: `kind:gotcha source:gtfs stage:clean topic:identifiers`
 - Symptom: `shape_id - 68200000` gives nonsense pids on an archived CTA feed, or one pid shows two shapes in one version.
 - Cause: a CTA `shape_id` is a three-digit schedule prefix plus the five-digit pid (`66409368` in mid-2024, `67409368` from 2025-08-17, `68209368` today), and most versions carry two schedule generations, each with its own shape and calendar per pid (`docs/2026-11-22-gtfs-history-routes-8-66.md`).
-- Fix: take the pid as `shape_id % 100,000` (`PID_SHAPE_MODULUS` in `notebooks/gtfs_history_routes_8_66.ipynb`), checked on routes 8, 65 and 66 only, and date a shape by its trips' calendar span, not by the version.
+- Fix: take the pid as `shape_id % 100,000` (`PID_SHAPE_MODULUS` in `notebooks/gtfs_history_routes_8_66.ipynb`), checked by us on routes 8, 65 and 66 only, and date a shape by its trips' calendar span, not by the version. gtfsrt-dashboard applies the same rule to every route (`crates/core/src/cta.rs` `pattern_number`: the last five digits of an eight-digit `shape_id`; `docs/2026-12-03-gtfsrt-dashboard-review.md`), which is their code, not our measurement.
 
 ### GTFS `shapes.txt` distances can run far past the last stop
 Tags: `kind:gotcha source:gtfs stage:clean topic:pattern-catalog`
@@ -329,6 +330,12 @@ Tags: `kind:gotcha source:bustracker stage:fetch topic:process`
 - Symptom: a fresh cloud container has no `.env` in the repository root, so Rule 5 ("secrets come from `.env`") reads as if `CTA_API_KEY` were missing.
 - Cause: the cloud environment sets `CTA_API_KEY` as an environment variable. `cta.bustracker.load_dotenv` returns early when there is no `.env` and otherwise only sets variables that are not already set, so the variable is what `getpatterns` calls use (24 live calls on 2026-11-21 with no `.env`).
 - Fix: check `os.environ` before concluding the key is missing; never print it. Keys for other hosts (Transit.land) are network secrets the session proxy injects, not variables.
+
+### Archive known gaps include reduced-polling windows, not only outages
+Tags: `kind:gotcha source:archive stage:clean topic:calendar`
+- Symptom: once v2 days are ingested, most of 2026-11-04 and 2026-11-05 leaves the pairs stage as `spans_known_gap`, though the day files hold positions for those hours.
+- Cause: the manifest's `known_gaps` mixes two kinds. Notes beginning "Reduced polling" mark windows where some polls were dropped: 24.6 h on 2026-11-04 09:00 to 2026-11-05 14:36 Chicago time, with a break from 01:00 to 06:00. The rest mark no data (request limit, no polls recorded, a deploy, a server hang). `cta.calendar.known_gaps` keeps every window and `cta.archive.fix_pairs` drops any pair overlapping one. gtfsrt-dashboard counts only the second kind as outages and keeps reduced-polling data, marking the day partial (`docs/2026-12-03-gtfsrt-dashboard-review.md`).
+- Fix: nothing in `cta/` tells them apart yet; the v2 manifest spec decides (TODO.md Foundation, "Archive adapter reads the v2 manifest"). Pairs inside a reduced-polling window that pass [T3] are real observations for travel time. A headway across one may hide a missed arrival, so the wait-time spec may still treat it as a gap. Telling them apart changes what is dropped (Rule 2).
 
 ## Patterns
 
@@ -425,3 +432,20 @@ Tags: `kind:pattern source:gtfs source:bustracker source:mansueto topic:process`
 ### Record a durable fact
 Tags: `kind:pattern topic:process`
 - A measurement: `/finding` writes a dated `docs/` note (`docs/2026-11-04-mansueto-data-edge.md` is the shape). A gotcha or a pattern: `/finding` appends here. A choice future work must respect: `/adr`. A step every task follows: the skill file. CLAUDE.md holds only rules an agent acts on.
+
+### Read the archive v2 manifest
+Tags: `kind:pattern source:archive stage:fetch`
+- Copy MisterClean/gtfsrt-dashboard `src/engine/chicago.ts` `chicagoPointer` and `chicagoManifest` (MIT; keep the attribution as `cta/archive.py` does for the scorecard). It checks each level before using it:
+  - the pointer: `manifest_version` 2, `path` equal to `positions/manifests/<sha256>.json`, a byte count;
+  - the manifest: `manifest_version` and `schema_version` 2, `timezone` `America/Chicago`, `format` `parquet`, no repeated date;
+  - each `files.<mode>`: `path` built from the date and SHA-256, `schema_version` 2;
+  - `known_gaps` per mode, sorted, with a reduced-polling flag from the note's prefix.
+- It downloads each day file whole and verifies the SHA-256 before reading, and keeps one manifest for a whole run. Days are Chicago calendar dates, listed newest first. Their tests: `tests/archives.test.mjs`. Field list and today's gaps: `docs/2026-12-03-gtfsrt-dashboard-review.md`.
+
+### Join an archive bus run to its GTFS trip
+Tags: `kind:pattern source:archive source:gtfs stage:view topic:identifiers`
+- Copy MisterClean/gtfsrt-dashboard `crates/core/src/cta.rs` `bus_trip_matches` (MIT; Rust, so port the rules, not the code). Match the archive's (`sched_start_date`, `sched_start_sec`, `pid`) to the one active trip on that date and route with that first scheduled departure and pid (`pattern_number`, the last five digits of `shape_id`). Accept only a unique match.
+- Two fallbacks:
+  - An unknown pid is corroborated by a unique first or last stop headsign at that departure.
+  - A shape that starts 90 m or more before the first pickup may match a tracker start up to 180 s earlier, if the implied pace fits the timetable's.
+- Never use observed times to pick the trip, or early and late service stops being measurable. Rules and constants: `docs/2026-12-03-gtfsrt-dashboard-review.md`. Read the dated GTFS version in force for the service date (pattern "Read the stop list a pattern had on a past date").
