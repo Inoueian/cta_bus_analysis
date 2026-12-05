@@ -80,8 +80,9 @@ empty frames and a QA table that counts them.
    missed poll can hide an arrival whatever the v2 manifest spec decides for pairs: playbook "Archive known gaps include
    reduced-polling windows, not only outages", 24.6 h on 2026-11-04 and 11-05; `cta.archive.REASON_SPANS_KNOWN_GAP`; none
    while the hold is on); `source_change` (handoff days lose after-midnight arrivals, `specs/run-level-reader.md` Method 6,
-   and the imputations differ); `service_break` (`headway_s > MAX_HEADWAY_S`, end of service). Equal times give 0 s, kept.
-   QA: `wait_arrivals` counts arrivals; `headways` counts consecutive pairs (`rows_in` = kept arrivals − stop keys).
+   and the imputations differ); `service_break` (`headway_s > MAX_HEADWAY_S`, end of service). Equal times give 0 s, kept
+   (they carry no rider time: Method 3). QA: `wait_arrivals` counts arrivals; `headways` counts consecutive pairs (`rows_in`
+   = kept arrivals − stop keys).
 3. **Rider time.** A headway (a, b) is clipped to [`start` 00:00, `end` + 1 day 00:00) Chicago, each side only when given
    (`None` leaves it open) and cut at UTC hour boundaries, which are Chicago's clock-hour boundaries because its offsets are
    whole hours (playbook "`Timestamp.floor("h")` raises on Chicago's repeated fall-back hour"); each piece then takes its
@@ -89,8 +90,9 @@ empty frames and a QA table that counts them.
    s); `mean_wait_s` = Σ(e − s)(b − (s + e)/2) / `rider_s`; P(wait > w) = Σ max(0, min(e, b − w) − s) / `rider_s` gives the
    shares (at `WAIT_OVER_MINUTES`) and the histogram; quantiles are exact to 1 s by a sweep over piece endpoints;
    `even_wait_s` = `rider_s` / (2 Σ(e − s)/h), half the mean headway when nothing is clipped. Time before a key's first
-   arrival or after its last is not rider time. QA stage `wait_cells`: rows are headways; one with no rider time inside the
-   window and `hours` leaves as `outside_window`.
+   arrival or after its last is not rider time. QA stage `wait_cells`: rows are headways; one with no rider time leaves as
+   `no_rider_time`: wholly outside the window and `hours`, or zero-length (equal arrival times, which the `headways` stage
+   keeps).
 4. **Cells.** `hours=None`: 24 one-hour cells (`hour_to` = `hour_from` + 1); `hours=[(6, 20)]`: one cell, 06:00 to 19:59
    (`hour_from` 6, `hour_to` 20); several tuples give one cell each, and a tuple with `hour_from` ≥ `hour_to`, outside 0 to
    24, or overlapping another raises `ValueError`. `day_type` is `cta.calendar.day_type` of the Chicago calendar date of the
@@ -124,7 +126,7 @@ empty frames and a QA table that counts them.
 | `WAIT_OVER_MINUTES` | (10, 15) | the first results' "riders waiting over 15 min" and its 10-minute companion; the column names follow the values | report only |
 
 New exclusions: `run_list_incomplete`, `archive_held_back`, `last_stop_arrival`, `spans_known_gap` (at this stage),
-`source_change`, `service_break`; and the QA reason `outside_window` (Rule 2: this spec and its QA tables).
+`source_change`, `service_break`; and the QA reason `no_rider_time` (Rule 2: this spec and its QA tables).
 
 ## Fixtures
 
@@ -133,8 +135,9 @@ Chicago calendar day, so service dates 2025-12-01 to 2025-12-03 appear), plus ha
 recorded with `/qa --record` (a new case). Measured by a scratch prototype on that fixture (the method of
 `notebooks/route_65_wait_uncertainty.ipynb`, plus the last-stop rule; `/implement` re-measures): 57,917 arrivals in;
 `run_list_incomplete` 9,650 (all of route 65); `last_stop_arrival` 636 (route 66 399, route 8 237); 47,631 kept arrivals at
-358 stop keys; 47,273 pairs; `service_break` 214 (route 8 206, route 66 8); 47,059 headways. The fixture still holds
-Mansueto's midnight duplicates (23 trips), so these counts move when the adapter item lands.
+358 stop keys; 47,273 pairs; `service_break` 214 (route 8 206, route 66 8); 47,059 headways; the baseline case's `wait_cells`
+stage has those 47,059 in (route 66 24,777, route 8 22,282) and 4 out as `no_rider_time`, all zero-length (route 66 2, route
+8 2). The fixture still holds Mansueto's midnight duplicates (23 trips), so these counts move when the adapter item lands.
 
 ## Acceptance tests
 
@@ -170,12 +173,14 @@ s. Hand-built rows sit on a pattern of the hand-built `pattern_stops` at a rank 
       `rider_s` 2700 and mean 1350, and with `hours=[(6, 20)]` one cell (`hour_from` 6, `hour_to` 20) of 3600 and 1800,
       `hours=[(14, 15), (15, 16)]` gives the two hourly cells again and `[(14, 16), (15, 17)]` raises `ValueError`; 23:50 on
       2025-12-02 to 00:10 next day with `start=end="2025-12-02"` gives `rider_s` 600 and mean 900, and a headway wholly on
-      2025-12-03 leaves the `wait_cells` QA as `outside_window`; Σ `rider_s` equals the headways' seconds inside the window.
+      2025-12-03 and a zero-length one (equal arrival times) leave the `wait_cells` QA as `no_rider_time`; Σ `rider_s` equals
+      the headways' seconds inside the window.
 - [ ] `test_rider_time_calendar` (analytic): 2025-11-02 06:30Z to 07:30Z (01:30 CDT to 01:30 CST) with
       `start=end="2025-11-02"` gives one `Sun` hour-1 cell of `rider_s` 3600, mean 1800 and `n_headways` 1; 2026-03-08 07:30Z
       to 08:30Z (01:30 CST to 03:30 CDT) gives hour 1 (`rider_s` 1800, mean 2700) and hour 3 (1800, mean 900) and no hour 2;
       a headway 00:20 to 00:40 on Saturday 2025-12-06 (both arrivals dated Friday) is a `Sat` cell; one key with `mansueto`
-      and `mansueto_raw` headways gives two cells.
+      rows on 2026-07-27 and `mansueto_raw` rows on 2026-08-13 gives two cells (the reader never gives one date two sources,
+      and on one date every pair would be a `source_change`).
 - [ ] `test_day_types` (`cta.calendar.day_type`, hand-built): 2025-12-01 to 2025-12-04 are `Mon`, `Tue`, `Wed`, `Thu`;
       2026-07-03 `Fri`; 2026-07-04 and 2025-12-25 `holiday`; 2025-12-06 `Sat`; 2025-12-07 `Sun`; the input's index is kept.
 - [ ] `test_waits_fixture_2025_12_02`: on `tests/fixtures/mansueto_2025-12-02_routes8_65_66.parquet`, its view built as
