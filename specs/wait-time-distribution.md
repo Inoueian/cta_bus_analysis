@@ -2,14 +2,14 @@
 
 Status: draft
 Owner: Satoru  ·  Date: 2026-11-30; revised through 2026-12-05 (`git log specs/wait-time-distribution.md` has the history).  ·  TODO item: Phase 1, Next — "Wait-time distribution — `cta/waits.py`: the wait of a rider who turns up at a random time (38% to 78% above half the mean headway at the reference stops, `docs/2026-11-20-routes-8-65-66-first-results.md`) from the run-level reader ([ADR-011](DECISIONS.md)), in cells by stop key (route, direction, stop), day of the week plus holiday ([ADR-017](DECISIONS.md)) and Chicago hour, each with its day count and an interval on the mean wait instead of a size gate ([ADR-018](DECISIONS.md); route 65's July 2026 cells hold 3 or 4 days, daytime half-widths 0.9 to 3.0 min on weekdays, `docs/2026-12-01-route-65-wait-uncertainty.md`). Measured inputs: a wait is only as good as the run list, so each route starts where its rows under retired pids fall under 0.5% (`docs/2026-11-15-routes-8-65-66-run-level-qa.md`: route 65 is missing 5.08% to 7.50% of its rows every month to 2026-05 and none from 2026-07, route 66 2% to 3% to 2025-05 and none from 2025-07, route 8 under 0.5% throughout); archive days are held back until the event-day item (under Later) and the Foundation item on the 180 s cap land; arrivals at detour stops outside their window are already gone (`specs/mansueto-stop-validity.md`); a gap that spans an archive `known_gaps` window is not a headway; the Mansueto parquet fills every stop of a pattern for each trip (99.98% or more of each dominant pattern's runs have at least 90% of its stops), so short-turns are invisible there and waits near trip ends rest on extrapolated arrivals. Route 65's July 2026 waits carry recurring hour-long gaps, 12% to 14% of daytime rider time at its reference stops (item under Later). Reference points from gtfsrt-dashboard (`docs/2026-12-03-gtfsrt-dashboard-review.md`; moved here 2026-12-05 from the dropped Phase 3 excess-wait build), answered 2026-12-05: arrivals at a pattern's last stop leave (owner; a terminating bus carries no rider onward); its "same vehicle returning" is, on Mansueto days, mostly a trip carried twice around midnight (96% of the repeats; the adapter drops one copy, item under Later), and the rest, 0.08% of daytime headways, are two runs of one vehicle id that overlap in time, whether two buses sharing an id or misassigned imputations is not established, too few to act on, so no same-vehicle rule is adopted; waits are reported at every frequency, with the random-arrival assumption stated, since there is no schedule to test 15 minutes against ([ADR-016](DECISIONS.md)); no event-count gate ([ADR-018](DECISIONS.md)); its exclusion of headways over both an hour and 4 × scheduled does not carry over, and `MAX_HEADWAY_S` cuts only at end of service. Spec: specs/wait-time-distribution.md (draft)"
-Tags: `kind:spec source:mansueto source:archive topic:metrics topic:calendar`
+Tags: `kind:spec source:mansueto source:archive stage:view topic:metrics`
 
 ## Question
 
 A rider turns up at a stop of route R heading in direction D at a random moment of hour H on a day of the week, or on a
 holiday: how long until the next bus of that route and direction, as a distribution? It is the wait half of the app (README)
 and the first metric on the run-level reader. The wait reported is the **rider's wait**: arrival uniformly at random, so a
-long gap weighs by its length. Half the mean headway understates its mean by 38% to 78% at the reference stops
+long gap weighs by its length. The rider's mean wait is 38% to 78% above half the mean headway at the reference stops
 (`docs/2026-11-20-routes-8-65-66-first-results.md`), so each cell also carries the even-spacing wait, which keeps the cost of
 bunching visible, and its day count and an interval on the mean, so a cell built from a few days shows how little it knows
 (ADR-018). Now: the reader landed 2026-11-30.
@@ -29,7 +29,7 @@ bunching visible, and its day count and an interval on the mean, so a cell built
 |---|---|---|---|
 | Headways | `cta.waits.headways(view, pattern_stops, *, index=None, hold_archive=ARCHIVE_HELD_BACK) -> (headways, qa)` | `HEADWAY_COLUMNS = STOP_KEY + ["source", "prev_arrival_time", "arrival_time", "headway_s"]`; ids and `source` str, times `datetime64[ns, UTC]`, `headway_s` float64. QA: `WAIT_QA_COLUMNS = ["route"] + cta.qa.QA_COLUMNS`, stages `STAGE_ARRIVALS = "wait_arrivals"`, `STAGE_HEADWAYS = "headways"` | one row per kept headway, sorted by STOP_KEY, `arrival_time`; QA one row per route, stage and reason (`cta.qa.qa_rows`) |
 | Wait cells | `cta.waits.wait_cells(headways, *, start=None, end=None, hours=None) -> (cells, histogram, qa)` | `WAIT_CELL_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "n_days", "n_headways", "rider_s", "mean_wait_s", "mean_wait_lo_s", "mean_wait_hi_s", "even_wait_s", "p50_wait_s", "p75_wait_s", "p90_wait_s", "p95_wait_s", "share_over_10_min", "share_over_15_min"]` (`hour_to` exclusive; hours and counts int64; seconds and shares float64; the bounds NaN when `n_days` is 1; percentiles and shares carry no interval). `WAIT_HISTOGRAM_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "bin_start_s", "share"]`. QA: `WAIT_QA_COLUMNS`, stage `STAGE_CELLS = "wait_cells"` | cells: one row per (STOP_KEY, `source`, `day_type`, `hour_from`, `hour_to`) with `rider_s` > 0, sorted by STOP_KEY, `source`, `DAY_TYPES` order, `hour_from`; histogram, sorted likewise then by `bin_start_s`: one row per cell and `WAIT_BIN_S` bin from 0 to the bin of its longest wait, zeros kept, shares summing to 1; QA as above, rows are headways |
-| Day type | `cta.calendar.day_type(dates) -> Series`, `cta.calendar.DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")` (ADR-017; travel time reuses both) | str values of `DAY_TYPES`, the input's index; a `cta_holidays` date is `holiday`, else its weekday | one per date |
+| Day type | `cta.calendar.day_type(dates) -> Series`, `cta.calendar.DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")` (ADR-017; travel time reuses both) | input a Series of ISO date strings or `datetime.date` values, as `calendar_flag` takes `service_date`; str values of `DAY_TYPES`, the input's index; a `cta_holidays` date is `holiday`, else its weekday | one per date |
 | Retired-pid cut | `cta.calendar.RETIRED_PID_FREE_FROM = {"65": "2026-07-01", "66": "2025-07-01"}` (route 8: none) | route → first service date from which no run is known missing under a retired pid | one per route |
 | QA baseline case | `cta.qa_baseline.FIXTURE_CASES["waits_2025_12_02_routes8_65_66"]`: the fixture's view as in `test_waits_fixture_2025_12_02`, through `one_source_per_day`, `headways(view, pattern_stops)` with the pattern table of `tests/fixtures/getpatterns/` and default keywords, and `wait_cells(start=end="2025-12-02", hours=None)`; the wait QA of its three stages, key = route | `BASELINE_COLUMNS` | — |
 | Docs | `cta/__init__.py`: a `waits` line, and the `calendar` line names the three additions; CLAUDE.md "Layout": `cta/waits.py` in the import-surface list | — | — |
@@ -100,7 +100,7 @@ below, measured in `docs/2026-12-01-route-65-wait-uncertainty.md`); `notebooks/r
    88% and 90% at the service edges, 00:00 to 05:59 and 20:00 to 23:59 (an effective day count in the t-quantile changes that
    by 0.2 points at most, so the formula stays; `docs/2026-12-05-route-65-interval-edge-hours.md`). It covers only the
    sampling of days, not missing runs, pid 29292 or whether route 65's long gaps are real. Notes and displays say so (ADR-018
-   point 4). Waits are reported at every frequency. Where buses come every 15 minutes or less often, riders who know the
+   point 4). Waits are reported at every frequency. Where buses come less often than every 15 minutes, riders who know the
    timetable do not turn up at random, so the rider's wait overstates theirs; there is no schedule here to test that against
    (ADR-016), and 2 × `even_wait_s`, the observed mean headway, lets a display say so. Transit Almanac's 20-event floor and
    its exclusion of headways over both an hour and 4 × scheduled do not carry over (ADR-018; TODO.md wait-time item).
@@ -172,11 +172,13 @@ s. Hand-built rows sit on a pattern of the hand-built `pattern_stops` at a rank 
 - [ ] `test_waits_fixture_2025_12_02`: on `tests/fixtures/mansueto_2025-12-02_routes8_65_66.parquet`, its view built as
       `tests/test_views_mansueto.py` `_build` builds it (the helper copied into `tests/test_waits.py`: test modules do not
       import each other), then `cta.views.one_source_per_day`, and `headways` given the same pattern table: route 65's
-      `run_list_incomplete` equals its `rows_in`; no kept arrival is at its pattern's last stop; reasons sum per route and
-      stage; the headway stage's `rows_in` is kept arrivals minus stop keys; no headway exceeds `MAX_HEADWAY_S`; Σ `rider_s`
-      of the hourly cells with `start=end="2025-12-02"` equals the headways' seconds inside that day; the 06:00 to 20:00
-      `Tue` cell at (`66`, `Eastbound`, `525`) has `n_days` 1, NaN bounds, `n_headways` 139, `mean_wait_s` 295.4 ± 0.5,
-      `even_wait_s` 182.3 ± 0.5; `cta.qa_baseline.fixture_qa("waits_2025_12_02_routes8_65_66")` equals the wait QA tables.
+      `run_list_incomplete` equals its `rows_in`; `last_stop_arrival` equals, per route, the number of view rows at their
+      pattern's last rank that did not already leave as `run_list_incomplete`, counted in the test from `pattern_stops`
+      (route 66 399, route 8 237, route 65 0); reasons sum per route and stage; the headway stage's `rows_in` is kept
+      arrivals minus stop keys; no headway exceeds `MAX_HEADWAY_S`; Σ `rider_s` of the hourly cells with
+      `start=end="2025-12-02"` equals the headways' seconds inside that day; the 06:00 to 20:00 `Tue` cell at (`66`,
+      `Eastbound`, `525`) has `n_days` 1, NaN bounds, `n_headways` 139, `mean_wait_s` 295.4 ± 0.5, `even_wait_s` 182.3 ± 0.5;
+      `cta.qa_baseline.fixture_qa("waits_2025_12_02_routes8_65_66")` equals the wait QA tables.
 
 ## Out of scope
 
