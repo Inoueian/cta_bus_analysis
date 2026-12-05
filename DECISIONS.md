@@ -37,7 +37,8 @@ days and 79% at 4. A count of days has no such selection. The owner chose on 202
 3. Where a comparison needs a minimum sample, it is a named count of days with its evidence, used by that comparison only:
    `MIN_DAYS_FOR_COMPARISON` (8) for the Mon to Thu likeness check (`specs/wait-time-real-data.md`).
 4. The interval covers the sampling of days only, not runs missing from the view or gaps that may be artefacts. Notes and
-   displays say so, and state its measured coverage at few days (about 90% at 3 or 4).
+   displays say so, and state its measured coverage at few days (about 90% at 3 or 4 days over 06:00 to 19:59, 84% at the
+   service edges, `docs/2026-12-05-route-65-interval-edge-hours.md`).
 
 ### Consequences
 

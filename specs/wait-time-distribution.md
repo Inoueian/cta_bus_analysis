@@ -28,7 +28,7 @@ bunching visible, and its day count and an interval on the mean, so a cell built
 | Output | Path / function | Schema | Grain |
 |---|---|---|---|
 | Headways | `cta.waits.headways(view, pattern_stops, *, index=None, hold_archive=ARCHIVE_HELD_BACK) -> (headways, qa)` | `HEADWAY_COLUMNS = STOP_KEY + ["source", "prev_arrival_time", "arrival_time", "headway_s"]`; ids and `source` str, times `datetime64[ns, UTC]`, `headway_s` float64. QA: `WAIT_QA_COLUMNS = ["route"] + cta.qa.QA_COLUMNS`, stages `STAGE_ARRIVALS = "wait_arrivals"`, `STAGE_HEADWAYS = "headways"` | one row per kept headway, sorted by STOP_KEY, `arrival_time`; QA one row per route, stage and reason (`cta.qa.qa_rows`) |
-| Wait cells | `cta.waits.wait_cells(headways, *, start=None, end=None, hours=None) -> (cells, histogram, qa)` | `WAIT_CELL_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "n_days", "n_headways", "rider_s", "mean_wait_s", "mean_wait_lo_s", "mean_wait_hi_s", "even_wait_s", "p50_wait_s", "p75_wait_s", "p90_wait_s", "p95_wait_s", "share_over_10_min", "share_over_15_min"]` (`hour_to` exclusive; hours and counts int64; seconds and shares float64; the bounds NaN when `n_days` is 1; percentiles and shares carry no interval). `WAIT_HISTOGRAM_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "bin_start_s", "share"]` (`bin_start_s` int64, `share` float64). QA: `WAIT_QA_COLUMNS`, stage `STAGE_CELLS = "wait_cells"` | cells: one row per (STOP_KEY, `source`, `day_type`, `hour_from`, `hour_to`) with `rider_s` > 0, sorted by STOP_KEY, `source`, `DAY_TYPES` order, `hour_from`; histogram, sorted likewise then by `bin_start_s`: one row per cell and `WAIT_BIN_S` bin from 0 to the bin of its longest wait, zeros kept, shares summing to 1; QA as above, rows are headways |
+| Wait cells | `cta.waits.wait_cells(headways, *, start=None, end=None, hours=None) -> (cells, histogram, qa)` | `WAIT_CELL_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "n_days", "n_headways", "rider_s", "mean_wait_s", "mean_wait_lo_s", "mean_wait_hi_s", "even_wait_s", "p50_wait_s", "p75_wait_s", "p90_wait_s", "p95_wait_s", "share_over_10_min", "share_over_15_min"]` (`hour_to` exclusive; hours and counts int64; seconds and shares float64; the bounds NaN when `n_days` is 1; percentiles and shares carry no interval). `WAIT_HISTOGRAM_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "bin_start_s", "share"]` (`bin_start_s` int64, `share` float64). QA: `WAIT_QA_COLUMNS`, stage `STAGE_CELLS = "wait_cells"` | cells: one row per (STOP_KEY, `source`, `day_type`, `hour_from`, `hour_to`) with `rider_s` > 0, sorted by STOP_KEY, `source`, `DAY_TYPES` order, `hour_from`; histogram, sorted likewise then by `bin_start_s`: one row per cell and `WAIT_BIN_S` bin from 0 to its last bin with a positive share, zeros between kept, shares summing to 1; QA as above, rows are headways |
 | Day type | `cta.calendar.day_type(dates) -> Series`, `cta.calendar.DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")` (ADR-017; travel time reuses both) | input a Series of ISO date strings or `datetime.date` values, as `calendar_flag` takes `service_date`; str values of `DAY_TYPES`, the input's index; a `cta_holidays` date is `holiday`, else its weekday | one per date |
 | Retired-pid cut | `cta.calendar.RETIRED_PID_FREE_FROM = {"65": "2026-07-01", "66": "2025-07-01"}` (route 8: none) | route → first service date from which no run is known missing under a retired pid | one per route |
 | QA baseline case | `cta.qa_baseline.FIXTURE_CASES["waits_2025_12_02_routes8_65_66"]`: the fixture's view as in `test_waits_fixture_2025_12_02`, through `one_source_per_day`, `headways(view, pattern_stops)` with the pattern table of `tests/fixtures/getpatterns/` and default keywords, and `wait_cells(start=end="2025-12-02", hours=None)`; the wait QA of its three stages, key = route | `BASELINE_COLUMNS` | — |
@@ -100,18 +100,19 @@ empty frames and a QA table that counts them.
    are pooled (ADR-017). Hours are local: the fall-back day's hour 1 holds two clock hours, the spring-forward day has no
    hour 2. Sources never pool. `n_headways` counts distinct headways with rider time in the cell (one cut into two pieces of
    the same hour, as on the fall-back day, counts once) and `n_days` the Chicago dates. No cell is dropped or flagged for its
-   size (ADR-018). The interval treats the service day as the unit: per day d, `x_d` its rider time and `M_d` its Σ(e − s)(b
-   − (s + e)/2); R = Σ`M_d` / Σ`x_d` = `mean_wait_s`; with n = `n_days`, the half-width is t · √(n/(n − 1) · Σ(`M_d` −
-   R·`x_d`)²) / Σ`x_d`, t the two-sided quantile for `WAIT_INTERVAL_LEVEL` with n − 1 degrees of freedom (4.30 for n = 3);
-   `mean_wait_lo_s` = R minus it, not below 0; `mean_wait_hi_s` = R plus it. The level is nominal: on route 65 the interval
-   contained the value from 15 days in 90% of draws at 3 or 4 days, 93% at 6 and 96% at 8 over 06:00 to 19:59, and in 84%,
-   88% and 90% at the service edges, 00:00 to 05:59 and 20:00 to 23:59 (an effective day count in the t-quantile changes that
-   by 0.2 points at most, so the formula stays; `docs/2026-12-05-route-65-interval-edge-hours.md`). It covers only the
-   sampling of days, not missing runs, pid 29292 or whether route 65's long gaps are real. Notes and displays say so (ADR-018
-   point 4). Waits are reported at every frequency. Where buses come less often than every 15 minutes, riders who know the
-   timetable do not turn up at random, so the rider's wait overstates theirs; there is no schedule here to test that against
-   (ADR-016), and 2 × `even_wait_s`, the observed mean headway, lets a display say so. Transit Almanac's 20-event floor and
-   its exclusion of headways over both an hour and 4 × scheduled do not carry over (ADR-018; TODO.md wait-time item).
+   size (ADR-018). The interval treats the day as the unit (ADR-018 point 1; for waits, the Chicago date of the rider time,
+   the dates `n_days` counts): per day d, `x_d` its rider time and `M_d` its Σ(e − s)(b − (s + e)/2); R = Σ`M_d` / Σ`x_d` =
+   `mean_wait_s`; with n = `n_days`, the half-width is t · √(n/(n − 1) · Σ(`M_d` − R·`x_d`)²) / Σ`x_d`, t the two-sided
+   quantile for `WAIT_INTERVAL_LEVEL` with n − 1 degrees of freedom (4.30 for n = 3); `mean_wait_lo_s` = R minus it, not
+   below 0; `mean_wait_hi_s` = R plus it. The level is nominal: on route 65 the interval contained the value from 15 days in
+   90% of draws at 3 or 4 days, 93% at 6 and 96% at 8 over 06:00 to 19:59, and in 84%, 88% and 90% at the service edges,
+   00:00 to 05:59 and 20:00 to 23:59 (an effective day count in the t-quantile changes that by 0.2 points at most, so the
+   formula stays; `docs/2026-12-05-route-65-interval-edge-hours.md`). It covers only the sampling of days, not missing runs,
+   pid 29292 or whether route 65's long gaps are real. Notes and displays say so (ADR-018 point 4). Waits are reported at
+   every frequency. Where buses come less often than every 15 minutes, riders who know the timetable do not turn up at
+   random, so the rider's wait overstates theirs; there is no schedule here to test that against (ADR-016), and 2 ×
+   `even_wait_s`, the observed mean headway, lets a display say so. Transit Almanac's 20-event floor and its exclusion of
+   headways over both an hour and 4 × scheduled do not carry over (ADR-018; TODO.md wait-time item).
 
 ## Thresholds and exclusions
 
@@ -179,8 +180,9 @@ s. Hand-built rows sit on a pattern of the hand-built `pattern_stops` at a rank 
       `start=end="2025-11-02"` gives one `Sun` hour-1 cell of `rider_s` 3600, mean 1800 and `n_headways` 1; 2026-03-08 07:30Z
       to 08:30Z (01:30 CST to 03:30 CDT) gives hour 1 (`rider_s` 1800, mean 2700) and hour 3 (1800, mean 900) and no hour 2;
       a headway 00:20 to 00:40 on Saturday 2025-12-06 (both arrivals dated Friday) is a `Sat` cell; one key with `mansueto`
-      rows on 2026-07-27 and `mansueto_raw` rows on 2026-08-13 gives two cells (the reader never gives one date two sources,
-      and on one date every pair would be a `source_change`).
+      rows on Thursday 2026-07-23 and `mansueto_raw` rows on Thursday 2026-08-13, at the same hour, gives two `Thu` cells of
+      that hour, one per source (the reader never gives one date two sources, and on one date every pair would be a
+      `source_change`).
 - [ ] `test_day_types` (`cta.calendar.day_type`, hand-built): 2025-12-01 to 2025-12-04 are `Mon`, `Tue`, `Wed`, `Thu`;
       2026-07-03 `Fri`; 2026-07-04 and 2025-12-25 `holiday`; 2025-12-06 `Sat`; 2025-12-07 `Sun`; the input's index is kept.
 - [ ] `test_waits_fixture_2025_12_02`: on `tests/fixtures/mansueto_2025-12-02_routes8_65_66.parquet`, its view built as
