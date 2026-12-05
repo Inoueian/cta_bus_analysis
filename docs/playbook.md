@@ -34,6 +34,7 @@ One line per note, newest first. `/finding` adds a line when it writes a note.
 
 | Note | Tags | One line |
 |---|---|---|
+| `2026-12-05-mansueto-midnight-duplicate-trips.md` | `kind:measurement source:mansueto stage:clean topic:dedup topic:calendar` | Some trips that cross midnight are in the Mansueto parquets twice, under run ids that differ only in the trailing date: 26 and 23 trips on the routes 8, 65, 66 fixture days (2.0% and 1.8% of rows), 0.54% of route 65's runs over 92 days, same vehicle and pattern, minutes apart at the same stops; the adapter keeps both. 810 of 847 and 876 of 913 consecutive same-vehicle arrivals at a stop are these |
 | `2026-12-03-transit-almanac-lead-in-join-scan.md` | `kind:measurement source:archive source:gtfs stage:view topic:identifiers topic:metrics` | Network scan of 2026-11-13: 1,114 runs on 23 routes miss the (route, pid, first departure) key because the timetable's first stop is past the pattern start, so Bus Tracker's `sched_start_sec` is 9 to 176 s earlier. Transit Almanac's fallback rejects lead-ins under 90 m and some longer ones; its exports confirm 497 dropped trips on 12 routes, about 530 network-wide, and routes 82, 3, 56 and 24 read about half observed though 93% to 99% ran. 6.6% of current trips have a lead-in |
 | `2026-12-03-transit-almanac-routes-8-65-run.md` | `kind:measurement source:archive source:gtfs stage:view topic:metrics topic:identifiers` | Transit Almanac on routes 8 and 65, weekdays 2026-11-09 to 11-13 (their derived figures): route 8 9.2 mph, 55% on time, excess wait 1.8 min, 227 of 257 trips a day; route 65 9.4 mph, peak −15% on midday, 60% on time, 1.8 min, 190 of 204. Scheduled counts equal the timetable on both. Route 65 joins cleanly; route 8's short northbound pids 10949 and 10954 start 97 to 99 s before the timetable's first departure and are not matched (15 trips a day), so route 8 northbound reads 82% observed and its peak gap shares (up to 48%) are inflated |
 | `2026-12-03-transit-almanac-route-66-run.md` | `kind:measurement source:archive source:gtfs stage:view topic:metrics` | Transit Almanac run headless on route 66, weekdays 2026-11-09 to 11-13 (their derived figures): 8.4 mph against 8.8 scheduled, peak −7% on midday, 48% on time (39% early), excess wait 1.9 min, median run 69 min, 394 of 449 scheduled trips a day observed; main patterns 6665 and 6662. Its scheduled counts equal CTA's timetable; on 2026-11-13 its primary join rule matches 401 of 402 archive runs, so the unobserved 12% is missing from the archive. CSV exports are in metres and seconds whatever the header says |
@@ -337,6 +338,18 @@ Tags: `kind:gotcha source:bustracker stage:fetch topic:process`
 - Cause: the cloud environment sets `CTA_API_KEY` as an environment variable. `cta.bustracker.load_dotenv` returns early when there is no `.env` and otherwise only sets variables that are not already set, so the variable is what `getpatterns` calls use (24 live calls on 2026-11-21 with no `.env`).
 - Fix: check `os.environ` before concluding the key is missing; never print it. Keys for other hosts (Transit.land) are network secrets the session proxy injects, not variables.
 
+### Mansueto carries some midnight-crossing trips twice, under run ids dated D and D + 1
+Tags: `kind:gotcha source:mansueto stage:clean topic:dedup`
+- Symptom: at a stop, the same vehicle arrives twice a few minutes apart, mostly between 22:00 and 01:00; or a run id appears
+  with two dates (`run_id[:-10]` equal) whose arrivals overlap in time.
+- Cause: the parquets hold one trip under two run ids, dated D and D + 1, both reaching every stop of the pattern (same vehicle,
+  same pattern; 26 and 23 trips on the routes 8, 65, 66 fixture days, 0.54% of route 65's runs over 92 days). `clean_trips`
+  dedups stop visits within one run id only, so the view keeps both (`docs/2026-12-05-mansueto-midnight-duplicate-trips.md`).
+  Which copy is right is not established.
+- Fix: nothing in `cta/` removes them yet (TODO.md Phase 1 Later, "Mansueto trips carried twice across midnight"). Until then,
+  anything that orders a stop's arrivals across service dates (the wait spec) gets a phantom bus late in the evening, and
+  run-level counts and travel times count those trips twice. Find them by grouping run ids on `run_id[:-10]`.
+
 ### A rule that keeps only narrow intervals keeps the luckiest cells
 Tags: `kind:gotcha stage:figure topic:metrics topic:thresholds`
 - Symptom: cells built from 3 or 4 service days pass a "half-width at most X% of the mean" rule, then disagree with the value
@@ -362,13 +375,13 @@ Tags: `kind:gotcha stage:view topic:timezone`
 Tags: `kind:gotcha source:archive stage:clean topic:calendar`
 - Symptom: once v2 days are ingested, most of 2026-11-04 and 2026-11-05 leaves the pairs stage as `spans_known_gap`, though the day files hold positions for those hours.
 - Cause: the manifest's `known_gaps` mixes two kinds. Notes beginning "Reduced polling" mark windows where some polls were dropped: 24.6 h on 2026-11-04 09:00 to 2026-11-05 14:36 Chicago time, with a break from 01:00 to 06:00. The rest mark no data (request limit, no polls recorded, a deploy, a server hang). `cta.calendar.known_gaps` keeps every window and `cta.archive.fix_pairs` drops any pair overlapping one. gtfsrt-dashboard counts only the second kind as outages and keeps reduced-polling data, marking the day partial (`docs/2026-12-03-gtfsrt-dashboard-review.md`).
-- Fix: nothing in `cta/` tells them apart yet; the v2 manifest spec decides (TODO.md Foundation, "Archive adapter reads the v2 manifest"). Pairs inside a reduced-polling window that pass [T3] are real observations for travel time. A headway across one may hide a missed arrival, so the wait-time spec may still treat it as a gap. Telling them apart changes what is dropped (Rule 2).
+- Fix: nothing in `cta/` tells them apart yet; the v2 manifest spec decides (TODO.md Foundation, "Archive adapter reads the v2 manifest"). Pairs inside a reduced-polling window that pass [T3] are real observations for travel time. A headway across one may hide a missed arrival, so the wait-time spec treats every window as a gap, reduced polling included (`specs/wait-time-distribution.md` Method 2). Telling them apart changes what is dropped (Rule 2).
 
 ### Archive arrivals go missing where fix pairs are over 180 s apart, and the headways across them double
 Tags: `kind:gotcha source:archive stage:impute topic:metrics`
 - Symptom: a run has arrivals before and after a stretch of stops but none inside it. A stop's random-arrival wait reads high on archive days, though its buses ran.
 - Cause: `cta.archive.fix_pairs` drops pairs over `MAX_BRACKET_GAP_S` (180 s, the scorecard's speed rule) before `impute_arrivals`, so stops a dropped pair crossed get no arrival. On 2026-10-29 that is 347 holes more than a 300 s cap would leave. The waits at those stops read up to 31% high, and they cluster where reports regularly go quiet (route 4 Northbound leaving 111th Street; `docs/2026-12-03-archive-bracket-cap-arrival-holes.md`).
-- Fix: nothing in `cta/` handles it yet (TODO.md Foundation, "Settle how archive arrivals treat fix pairs over 180 s"). Before reading waits from archive days, count holes per run as the note's "How to re-check" does. Changing the cap or the arrivals is Rule 2.
+- Fix: nothing in `cta/` handles it yet (TODO.md Foundation, "Settle how archive arrivals treat fix pairs over 180 s"). Before reading waits from archive days, count holes per run as the note's "How to re-check" does; the wait-time spec holds archive days back until that item lands (`ARCHIVE_HELD_BACK`, `specs/wait-time-distribution.md` Method 1). Changing the cap or the arrivals is Rule 2.
 
 ### `data.transitalmanac.app` answers 403 for paths the app does not request
 Tags: `kind:gotcha source:gtfs stage:fetch topic:network`
