@@ -28,7 +28,7 @@ bunching visible, and its day count and an interval on the mean, so a cell built
 | Output | Path / function | Schema | Grain |
 |---|---|---|---|
 | Headways | `cta.waits.headways(view, pattern_stops, *, index=None, hold_archive=ARCHIVE_HELD_BACK) -> (headways, qa)` | `HEADWAY_COLUMNS = STOP_KEY + ["source", "prev_arrival_time", "arrival_time", "headway_s"]`; ids and `source` str, times `datetime64[ns, UTC]`, `headway_s` float64. QA: `WAIT_QA_COLUMNS = ["route"] + cta.qa.QA_COLUMNS`, stages `STAGE_ARRIVALS = "wait_arrivals"`, `STAGE_HEADWAYS = "headways"` | one row per kept headway, sorted by STOP_KEY, `arrival_time`; QA one row per route, stage and reason (`cta.qa.qa_rows`) |
-| Wait cells | `cta.waits.wait_cells(headways, *, start=None, end=None, hours=None) -> (cells, histogram, qa)` | `WAIT_CELL_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "n_days", "n_headways", "rider_s", "mean_wait_s", "mean_wait_lo_s", "mean_wait_hi_s", "even_wait_s", "p50_wait_s", "p75_wait_s", "p90_wait_s", "p95_wait_s", "share_over_10_min", "share_over_15_min"]` (`hour_to` exclusive; hours and counts int64; seconds and shares float64; the bounds NaN when `n_days` is 1; percentiles and shares carry no interval). `WAIT_HISTOGRAM_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "bin_start_s", "share"]`. QA: `WAIT_QA_COLUMNS`, stage `STAGE_CELLS = "wait_cells"` | cells: one row per (STOP_KEY, `source`, `day_type`, `hour_from`, `hour_to`) with `rider_s` > 0, sorted by STOP_KEY, `source`, `DAY_TYPES` order, `hour_from`; histogram, sorted likewise then by `bin_start_s`: one row per cell and `WAIT_BIN_S` bin from 0 to the bin of its longest wait, zeros kept, shares summing to 1; QA as above, rows are headways |
+| Wait cells | `cta.waits.wait_cells(headways, *, start=None, end=None, hours=None) -> (cells, histogram, qa)` | `WAIT_CELL_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "n_days", "n_headways", "rider_s", "mean_wait_s", "mean_wait_lo_s", "mean_wait_hi_s", "even_wait_s", "p50_wait_s", "p75_wait_s", "p90_wait_s", "p95_wait_s", "share_over_10_min", "share_over_15_min"]` (`hour_to` exclusive; hours and counts int64; seconds and shares float64; the bounds NaN when `n_days` is 1; percentiles and shares carry no interval). `WAIT_HISTOGRAM_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "bin_start_s", "share"]` (`bin_start_s` int64, `share` float64). QA: `WAIT_QA_COLUMNS`, stage `STAGE_CELLS = "wait_cells"` | cells: one row per (STOP_KEY, `source`, `day_type`, `hour_from`, `hour_to`) with `rider_s` > 0, sorted by STOP_KEY, `source`, `DAY_TYPES` order, `hour_from`; histogram, sorted likewise then by `bin_start_s`: one row per cell and `WAIT_BIN_S` bin from 0 to the bin of its longest wait, zeros kept, shares summing to 1; QA as above, rows are headways |
 | Day type | `cta.calendar.day_type(dates) -> Series`, `cta.calendar.DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")` (ADR-017; travel time reuses both) | input a Series of ISO date strings or `datetime.date` values, as `calendar_flag` takes `service_date`; str values of `DAY_TYPES`, the input's index; a `cta_holidays` date is `holiday`, else its weekday | one per date |
 | Retired-pid cut | `cta.calendar.RETIRED_PID_FREE_FROM = {"65": "2026-07-01", "66": "2025-07-01"}` (route 8: none) | route → first service date from which no run is known missing under a retired pid | one per route |
 | QA baseline case | `cta.qa_baseline.FIXTURE_CASES["waits_2025_12_02_routes8_65_66"]`: the fixture's view as in `test_waits_fixture_2025_12_02`, through `one_source_per_day`, `headways(view, pattern_stops)` with the pattern table of `tests/fixtures/getpatterns/` and default keywords, and `wait_cells(start=end="2025-12-02", hours=None)`; the wait QA of its three stages, key = route | `BASELINE_COLUMNS` | — |
@@ -40,7 +40,13 @@ Prior art to copy: `notebooks/route_65_wait_uncertainty.ipynb` section 2 (`headw
 below, measured in `docs/2026-12-01-route-65-wait-uncertainty.md`); `notebooks/routes_8_65_66_first_results.ipynb` section 4
 (the first method, which steps 2 and 3 change); `cta/views.py` `one_source_per_day` (a frame and a per-route QA table);
 `tests/test_views_mansueto.py` `_build`. pandas inside and at the boundary: a call covers one route and a few months (route
-65, 2026-04-27 to 2026-07-27, is 840,744 arrivals); the caller splits anything larger (`specs/wait-time-real-data.md`).
+65, 2026-04-27 to 2026-07-27, is 840,744 arrivals); the caller splits anything larger (`specs/wait-time-real-data.md`). Both
+functions return the stated columns and dtypes whatever string (`str` or `object`) and timestamp (`datetime64[s|us|ns, UTC]`)
+dtypes come in, and also when the result is empty: the reader's empty frame has `object` strings and `datetime64[s, UTC]`
+(`specs/run-level-reader.md`, implementation notes), and `pd.concat` of an `object` frame with a `str` one turns the strings
+into `object`, so one empty route would otherwise change the dtypes of the script's whole output. An input with no rows gives
+empty frames and an empty QA table (`WAIT_QA_COLUMNS`, int64 counts), as the reader does; an input whose rows all leave gives
+empty frames and a QA table that counts them.
 
 1. **Arrivals.** A row leaves for the first reason that applies. `run_list_incomplete`: its `service_date` is before
    `cta.calendar.RETIRED_PID_FREE_FROM[route]`; runs under retired pids are not in the view (playbook "`rt_to_pid.csv` is
@@ -76,15 +82,15 @@ below, measured in `docs/2026-12-01-route-65-wait-uncertainty.md`); `notebooks/r
    while the hold is on); `source_change` (handoff days lose after-midnight arrivals, `specs/run-level-reader.md` Method 6,
    and the imputations differ); `service_break` (`headway_s > MAX_HEADWAY_S`, end of service). Equal times give 0 s, kept.
    QA: `wait_arrivals` counts arrivals; `headways` counts consecutive pairs (`rows_in` = kept arrivals − stop keys).
-3. **Rider time.** A headway (a, b) is clipped to [`start` 00:00, `end` + 1 day 00:00) Chicago (`None`: unclipped) and cut at
-   UTC hour boundaries, which are Chicago's clock-hour boundaries because its offsets are whole hours (playbook
-   "`Timestamp.floor("h")` raises on Chicago's repeated fall-back hour"); each piece then takes its Chicago date and hour. A
-   piece [s, e) gives waits uniform on [b − e, b − s] with weight e − s. Per cell: `rider_s` = Σ(e − s); `mean_wait_s` = Σ(e
-   − s)(b − (s + e)/2) / `rider_s`; P(wait > w) = Σ max(0, min(e, b − w) − s) / `rider_s` gives the shares (at
-   `WAIT_OVER_MINUTES`) and the histogram; quantiles are exact to 1 s by a sweep over piece endpoints; `even_wait_s` =
-   `rider_s` / (2 Σ(e − s)/h), half the mean headway when nothing is clipped. Time before a key's first arrival or after its
-   last is not rider time. QA stage `wait_cells`: rows are headways; one with no rider time inside the window and `hours`
-   leaves as `outside_window`.
+3. **Rider time.** A headway (a, b) is clipped to [`start` 00:00, `end` + 1 day 00:00) Chicago, each side only when given
+   (`None` leaves it open) and cut at UTC hour boundaries, which are Chicago's clock-hour boundaries because its offsets are
+   whole hours (playbook "`Timestamp.floor("h")` raises on Chicago's repeated fall-back hour"); each piece then takes its
+   Chicago date and hour. A piece [s, e) gives waits uniform on [b − e, b − s] with weight e − s. Per cell: `rider_s` = Σ(e −
+   s); `mean_wait_s` = Σ(e − s)(b − (s + e)/2) / `rider_s`; P(wait > w) = Σ max(0, min(e, b − w) − s) / `rider_s` gives the
+   shares (at `WAIT_OVER_MINUTES`) and the histogram; quantiles are exact to 1 s by a sweep over piece endpoints;
+   `even_wait_s` = `rider_s` / (2 Σ(e − s)/h), half the mean headway when nothing is clipped. Time before a key's first
+   arrival or after its last is not rider time. QA stage `wait_cells`: rows are headways; one with no rider time inside the
+   window and `hours` leaves as `outside_window`.
 4. **Cells.** `hours=None`: 24 one-hour cells (`hour_to` = `hour_from` + 1); `hours=[(6, 20)]`: one cell, 06:00 to 19:59
    (`hour_from` 6, `hour_to` 20); several tuples give one cell each, and a tuple with `hour_from` ≥ `hour_to`, outside 0 to
    24, or overlapping another raises `ValueError`. `day_type` is `cta.calendar.day_type` of the Chicago calendar date of the
@@ -147,7 +153,10 @@ s. Hand-built rows sit on a pattern of the hand-built `pattern_stops` at a rank 
       an `archive` row on 2026-10-29 leaves as `archive_held_back` by default and stays with `hold_archive=False`; a
       `mansueto_raw` row on 2026-09-27 stays either way; at a stop that is pattern A's last and pattern B's fourth, A's
       arrivals leave as `last_stop_arrival` and the headway runs from one B arrival to the next; a row whose pattern is not
-      in `pattern_stops` raises `ValueError`; reasons sum to `rows_in − rows_out` per route.
+      in `pattern_stops` raises `ValueError`; reasons sum to `rows_in − rows_out` per route; `cta.views._empty_run_level()`'s
+      `WAIT_INPUT_COLUMNS` give empty headways with `HEADWAY_COLUMNS` and its dtypes and an empty QA table
+      (`WAIT_QA_COLUMNS`, int64 counts), and `wait_cells` of those give empty cells, histogram and QA with their dtypes; a
+      frame whose rows all leave gives the same empty headways and a QA table that counts them.
 - [ ] `test_rider_wait_even_spacing` (analytic): arrivals every 600 s from 06:00 to 08:00 on Tuesday 2025-12-02 give two
       `Tue` cells (hours 6 and 7), each `rider_s` 3600, `mean_wait_s` 300, `even_wait_s` 300, p50 300, p75 450, p90 540, p95
       570, `share_over_10_min` 0, `n_headways` 6, `n_days` 1, both bounds NaN, ten histogram bins of 0.1; with Tuesdays
