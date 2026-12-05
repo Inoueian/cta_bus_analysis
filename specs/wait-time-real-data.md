@@ -1,7 +1,7 @@
 # Spec: Wait-time script and the first read of the real view
 
 Status: draft
-Owner: Satoru  ·  Date: 2026-12-01 (split from `specs/wait-time-distribution.md`, whose Method 5 and 6 it was).  ·  TODO item: Phase 1, Next — "Wait-time script and the first read of the real view — `scripts/route_waits.py` over a rebuilt `data/route_run_level/`, a notebook with a Findings cell and a dated `docs/` note (`/finding`): the reader's first run on real data, which confirms its QA and pins the estimate in `specs/run-level-reader.md` Method 2 (about 1.3M of the 3,631,433 raw-CSV rows leave as `primary_source_absent` until the archive half lands); the first results' wait table reproduced from day cells (route 65's already reproduces, `docs/2026-12-01-route-65-wait-uncertainty.md`); raw-CSV waits for 2026-08-13 to 2026-09-27; whether Mon to Thu are alike on routes 8 and 66 ([ADR-016](DECISIONS.md) point 4); the interval's coverage on routes 8 and 66 ([ADR-017](DECISIONS.md)). After the wait-time item, whose functions it calls. Spec: specs/wait-time-real-data.md (draft)"
+Owner: Satoru  ·  Date: 2026-12-01 (split from `specs/wait-time-distribution.md`, whose Method 5 and 6 it was).  ·  TODO item: Phase 1, Next — "Wait-time script and the first read of the real view — `scripts/route_waits.py` over a rebuilt `data/route_run_level/`, a notebook with a Findings cell and a dated `docs/` note (`/finding`): the reader's first run on real data, which confirms its QA and pins the estimate in `specs/run-level-reader.md` Method 2 (about 1.3M of the 3,631,433 raw-CSV rows leave as `primary_source_absent` until the archive half lands); the first results' wait table reproduced from day cells (route 65's already reproduces, `docs/2026-12-01-route-65-wait-uncertainty.md`); raw-CSV waits for 2026-08-13 to 2026-09-27; whether Mon to Thu are alike on routes 8 and 66 ([ADR-017](DECISIONS.md) point 4); the interval's coverage on routes 8 and 66 ([ADR-018](DECISIONS.md)). After the wait-time item, whose functions it calls. Spec: specs/wait-time-real-data.md (draft)"
 Tags: `kind:spec source:mansueto stage:view topic:metrics topic:qa-table`
 
 ## Question
@@ -9,8 +9,8 @@ Tags: `kind:spec source:mansueto stage:view topic:metrics topic:qa-table`
 What do routes 8, 65 and 66 wait on real data, and does the method hold up there? This is the first run of the run-level
 reader (`specs/run-level-reader.md`) and of `cta.waits` (`specs/wait-time-distribution.md`) on the rebuilt view. It confirms
 the reader's QA, reproduces the first results' waits from day cells, adds the raw-CSV period after the Mansueto edge, and
-measures two things the earlier decisions left open: whether Mon to Thu are alike (ADR-016 point 4), and whether the interval
-on the mean wait holds its level where days are plenty (ADR-017; measured so far only on route 65,
+measures two things the earlier decisions left open: whether Mon to Thu are alike (ADR-017 point 4), and whether the interval
+on the mean wait holds its level where days are plenty (ADR-018; measured so far only on route 65,
 `docs/2026-12-01-route-65-wait-uncertainty.md`).
 
 ## Inputs
@@ -79,9 +79,9 @@ published exclusion.
 | `MAX_WINDOW_DAYS` | 92 | the longest window the report needs is 88 days (`COMPARISON_WINDOW`); route 65's 92 days are 840,744 arrivals (route 65 note), routes 8 and 66 about 2.4 times as many (estimate: their two main parquets are 2.4 times route 65's in bytes) | a longer window raises instead of running out of memory; raise it with a measurement |
 | `DAYTIME_HOURS` | (6, 20) | the EDA's and first results' daytime span | changes which headways (b) and (c) clip |
 | `COMPARISON_WINDOW` | 2026-05-01 to 2026-07-27 | the first results' window for routes 8 and 66: no retired-pid rows on route 66, under 0.5% on route 8; 12 or 13 of each weekday | a longer window adds days and mixes months (route 65 note) |
-| `MIN_DAYS_FOR_COMPARISON` | 8 | route 65 note: from 8 days the interval covers the 15-day value in 96% of draws, and 95% even among draws a 25% width rule keeps (70% at 3 days, 79% at 4): a count of days has no selection by luck (ADR-017 point 3) | at 6 days, 93% and 90% |
+| `MIN_DAYS_FOR_COMPARISON` | 8 | route 65 note: from 8 days the interval covers the 15-day value in 96% of draws, and 95% even among draws a 25% width rule keeps (70% at 3 days, 79% at 4): a count of days has no selection by luck (ADR-018 point 3) | at 6 days, 93% and 90% |
 | `WIDTH_RULE_CHECK` | 0.25 | the rule the route 65 note tested, repeated so the two notes compare | descriptive only |
-| Mon to Thu "alike" criterion | unknown | measured in (e); the owner decides from the reported shares | decides whether ADR-016 point 4 is amended |
+| Mon to Thu "alike" criterion | unknown | measured in (e); the owner decides from the reported shares | decides whether ADR-017 point 4 is amended |
 
 ## Fixtures
 
@@ -103,8 +103,8 @@ None. Hand-built roots under `tmp_path` in the layout of `test_read_run_level_la
 
 ## Out of scope
 
-- Any change to `cta.waits`, `cta.views` or `cta.calendar` (their specs); a size gate or a pooled day in the outputs (ADR-016,
-  ADR-017); intervals on percentiles.
+- Any change to `cta.waits`, `cta.views` or `cta.calendar` (their specs); a size gate or a pooled day in the outputs (ADR-017,
+  ADR-018); intervals on percentiles.
 - Whole-history runs and their chunking; scheduled refresh (Phase 3); a stored stop-level table (Phase 2 serving decision).
 - Publishing route 65's waits, which waits on the Later item on its recurring gaps; marking event days; figures for riders
   (ADR-002, Phase 2 frontend).

@@ -2,11 +2,11 @@
 
 Tags: `kind:measurement source:mansueto topic:metrics topic:thresholds`
 
-Under ADR-016 a wait cell is one day of the week, and `RETIRED_PID_FREE_FROM` starts route 65 at 2026-07-01, so a route 65
+Under ADR-017 a wait cell is one day of the week, and `RETIRED_PID_FREE_FROM` starts route 65 at 2026-07-01, so a route 65
 cell from the Mansueto history holds 3 or 4 service days. The wait spec's first draft gated cells on 30 headways, which almost
 no route 65 cell reaches. The owner asked for numbers and a way to state the uncertainty instead of a gate. This note measures
 both. It is the evidence for `WAIT_INTERVAL_LEVEL` in `specs/wait-time-distribution.md`, for `MIN_DAYS_FOR_COMPARISON` in
-`specs/wait-time-real-data.md`, and for ADR-017. Not for riders (ADR-002).
+`specs/wait-time-real-data.md`, and for ADR-018. Not for riders (ADR-002).
 
 ## Measurement
 
