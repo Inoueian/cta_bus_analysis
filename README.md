@@ -12,7 +12,7 @@ The primary audience is Chicago transit riders and researchers who want a distri
 
 1. **Phase 1 — Routes 8, 65, & 66.** Build the data ingestion pipeline and compute wait-time and travel-time distributions for three routes affected by current construction, using scripts and exploratory notebooks.
 2. **Phase 2 — Static web app for all routes.** Extend ingestion to all (or most) CTA bus routes, pick a web-app stack, and deploy as a static dataset served on a webpage.
-3. **Phase 3 — Scheduled refresh and extras.** Add automated data updates from the Transit Alerts archive (Mansueto backfill only if that bucket resumes; see ADR-007), derived metrics (excess wait, reliability scores), community-area rollups, and shareable URLs.
+3. **Phase 3 — Scheduled refresh and extras.** Add automated data updates from the Transit Alerts archive (Mansueto backfill only if that bucket resumes; see ADR-007), a one-off cross-check of our waits against Transit Almanac's, weekday-vs-weekend comparisons, and shareable URLs. Community-area rollups are deferred until the app is live. Planner metrics (excess wait, on-time performance, bunching) are not built here: the app links to [Transit Almanac](https://transitalmanac.app/), which computes them from the same archive ([ADR-016](DECISIONS.md)).
 
 See [TODO.md](TODO.md) for the detailed breakdown of each phase.
 

@@ -10,6 +10,69 @@ Statuses:
 
 ---
 
+## ADR-016: Stay rider-facing on our own pipeline; leave planner metrics to Transit Almanac and port its code piece by piece
+Date: 2026-12-05
+Status: Accepted
+
+### Context
+
+On 2026-12-02 MisterClean/gtfsrt-dashboard ("Transit Almanac", MIT) added CTA bus and rail. It is the browser-only
+successor of the cta-bus-speed-scorecard whose cleaning rules ADR-004 adopts. It reads the same Transit Alerts archive
+(v2 manifest) and CTA's GTFS, mirrored unchanged (`docs/2026-12-03-transit-almanac-cta-schedule-mirror.md`). It joins
+each bus run to its scheduled trip and computes, per route, the planner metrics: operating speed, on-time performance
+at timepoints, trips observed against scheduled, excess wait, bunching and gap shares, first-to-last-stop run time,
+and speeds on 200 m street cells (`docs/2026-12-03-gtfsrt-dashboard-review.md`). We ran it on routes 8, 65 and 66
+for weekdays 2026-11-09 to 11-13. Route 66 came out at 8.4 mph, 48% on time and 1.9 min excess wait; routes 8 and 65
+had 1.8 min excess wait each (`docs/2026-12-03-transit-almanac-route-66-run.md`, `docs/2026-12-03-transit-almanac-routes-8-65-run.md`).
+It does not give what README.md promises riders:
+- wait distributions: it reports means only, at stops scheduled every 15 minutes or better, and drops headways over
+  both an hour and 4 × scheduled;
+- travel time between any two stops: it gives first-to-last-stop run time on the main pattern only;
+- history before 2026-09-28: it reads the archive only, at most 62 days per analysis.
+
+Its engine is Rust compiled to WASM with a TypeScript front end, where this project is Python. Its CTA support was a
+day old when reviewed, and CTA is not in its validation. Its trip join misses trips whose timetable starts past the
+pattern's start: about 530 that ran on 2026-11-13, across 23 routes. Routes 82, 3, 56 and 24 read about half observed,
+with gap shares and excess waits inflated to match (`docs/2026-12-03-transit-almanac-lead-in-join-scan.md`). The owner asked whether to fork it, and on 2026-12-05 chose to keep
+this project and re-scope TODO.md.
+
+### Decision
+
+1. This project stays rider-facing and keeps its own Python pipeline (`cta/`); it is not forked from
+   gtfsrt-dashboard. Its scope is wait-time distributions by stop, hour and day type; stop-to-stop travel-time
+   distributions; and travel-time drift from 2022 through the Mansueto history (ADR-007, ADR-009).
+2. Planner metrics are not built here: excess wait against schedule, on-time performance, bunching and gap shares,
+   trips observed against scheduled. Each route page of the app links to Transit Almanac's route view for them
+   (TODO.md Phase 2, frontend flow). The GTFS trip join that excess wait needed is no longer planned. Community-area
+   rollups are deferred until the Phase 2 app is live.
+3. Its code is borrowed piece by piece: ported to Python with MIT attribution, as `cta/archive.py` does for the
+   scorecard (ADR-004), recording the upstream commit read. The first is the v2 manifest reader (`chicagoManifest`
+   in `src/engine/chicago.ts`) for the Foundation item.
+4. Its figures are a third, independent method on archive days (observed positions, derived through GTFS shapes and
+   a departure 25 m past the stop), not ground truth. They are compared with ours once, with definitions lined up and
+   each value's provenance stated (TODO.md Phase 3 cross-check; playbook pattern "Weigh two sources that disagree").
+   Before the Michigan Ave before-picture dataset is built, its street-cell speeds are tested as a possible answer
+   (TODO.md Michigan Ave, Now).
+
+### Consequences
+
+Phase 3 loses its two schedule-dependent items, so there is no trip join, no choice of timetable version per date and
+no on-time definition to maintain. The work stays in Python, and the Mansueto history (adapters, stop validity, the
+run-level reader) stays the core of the project. ADR-009 point 6 still governs any schedule handling, now the dated
+pattern stop tables.
+
+The app comes to depend on a one-maintainer outside project for planner metrics. Its numbers can be wrong for CTA in
+ways that look plausible (routes 82, 3, 56 and 24 read half observed), and a link puts them in front of riders. ADR-002 is not engaged, since
+they are computed numbers, but the link says it leads to a separate project. Ports must follow upstream changes: the
+repository had 80 commits in its first month, so each port pins its commit, and the review note's "How to re-check"
+diff is the check.
+
+Fallback: if Transit Almanac stops or its URLs change, the link goes. Excess wait is then rebuilt from the playbook
+pattern "Join an archive bus run to its GTFS trip" under a new spec. If it later adds rider views (wait distributions,
+stop pairs, long history), this ADR is revisited, since contributing upstream may then beat a parallel build.
+
+---
+
 ## ADR-015: Arrivals the pings did not observe are dropped
 Date: 2026-11-28
 Status: Accepted (amends ADR-014; does not supersede it)
