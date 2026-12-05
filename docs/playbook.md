@@ -166,7 +166,7 @@ Tags: `kind:gotcha source:mansueto stage:view topic:thresholds`
 Tags: `kind:gotcha source:gtfs stage:clean topic:calendar`
 - Symptom: schedule rows after midnight fail to parse as clock times, or land on the wrong service day.
 - Cause: GTFS stop times are offsets from the service day, so post-midnight trips carry `24:xx` and `25:xx`. Mansueto's pipeline handled only `24:xx` and then filtered to 6am to 8pm (their issue 21).
-- Fix: nothing in `cta/` reads GTFS yet; the Phase 3 derived-metrics item (ADR-009) must build the stop time as service date plus a seconds offset, never a clock-time parse.
+- Fix: nothing in `cta/` reads GTFS yet; any reader of `stop_times` times (the dated pattern stop tables, TODO.md Phase 1 Later; ADR-009 point 6) must build the stop time as service date plus a seconds offset, never a clock-time parse.
 
 ### Holidays and archive outages are flags, not drops
 Tags: `kind:gotcha source:archive stage:clean topic:calendar`
@@ -357,7 +357,7 @@ Tags: `kind:gotcha source:gtfs stage:fetch topic:network`
 Tags: `kind:gotcha source:archive source:gtfs stage:view topic:metrics`
 - Symptom: in Transit Almanac, route 8 northbound shows 82% of scheduled trips observed and gap shares up to 48% at 4 to 6 PM, against 92% to 95% observed in the other directions of routes 8, 65 and 66.
 - Cause: pids 10949 and 10954 (15 trips a day, from Halsted & 41st Street) carry a `sched_start_sec` 97 to 99 s before the timetable's first departure, behind a 283 m lead-in. The (pid, first departure) key misses them, and the app's lead-in fallback does not take them either, probably on its pace test. The runs are in the archive, and the app counts each missing trip as a gap (`docs/2026-12-03-transit-almanac-routes-8-65-run.md`).
-- Fix: do not use the app's route 8 northbound observed share, gaps or excess wait as a reference. Our own join (TODO.md Phase 3, excess wait) must allow a tracker start shortly before the first departure on lead-in patterns (pattern "Join an archive bus run to its GTFS trip").
+- Fix: do not use the app's route 8 northbound observed share, gaps or excess wait as a reference. No join of our own is planned (ADR-016); one built later must allow a tracker start shortly before the first departure on lead-in patterns (pattern "Join an archive bus run to its GTFS trip"). The Phase 3 cross-check against the app (TODO.md) reads route 8 northbound with this miss in mind.
 
 ## Patterns
 
