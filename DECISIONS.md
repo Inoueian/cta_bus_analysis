@@ -31,8 +31,9 @@ It does not give what README.md promises riders:
 - history before 2026-09-28: it reads the archive only, at most 62 days per analysis.
 
 Its engine is Rust compiled to WASM with a TypeScript front end, where this project is Python. Its CTA support was a
-day old when reviewed, CTA is not in its validation, and its trip join misses route 8's 15 short northbound trips a
-day, so its route 8 northbound gaps read high. The owner asked whether to fork it, and on 2026-12-05 chose to keep
+day old when reviewed, and CTA is not in its validation. Its trip join misses trips whose timetable starts past the
+pattern's start: about 530 that ran on 2026-11-13, across 23 routes. Routes 82, 3, 56 and 24 read about half observed,
+with gap shares and excess waits inflated to match (`docs/2026-12-03-transit-almanac-lead-in-join-scan.md`). The owner asked whether to fork it, and on 2026-12-05 chose to keep
 this project and re-scope TODO.md.
 
 ### Decision
@@ -61,7 +62,7 @@ run-level reader) stays the core of the project. ADR-009 point 6 still governs a
 pattern stop tables.
 
 The app comes to depend on a one-maintainer outside project for planner metrics. Its numbers can be wrong for CTA in
-ways that look plausible (route 8 northbound), and a link puts them in front of riders. ADR-002 is not engaged, since
+ways that look plausible (routes 82, 3, 56 and 24 read half observed), and a link puts them in front of riders. ADR-002 is not engaged, since
 they are computed numbers, but the link says it leads to a separate project. Ports must follow upstream changes: the
 repository had 80 commits in its first month, so each port pins its commit, and the review note's "How to re-check"
 diff is the check.

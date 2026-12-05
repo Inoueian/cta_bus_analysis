@@ -81,7 +81,7 @@ The 2026-11-13 join check, (pid, first scheduled departure) only:
     the timetable, not from Bus Tracker.
 - **Route 65 joins cleanly.** On 2026-11-13 every archive run matches one scheduled trip on (pid, first departure).
   The remaining unobserved trips (4 eastbound that day) have no run in the archive under their key.
-- **Route 8 loses its short northbound trips in the join.** Pids 10949 (7 trips, starting 15:21 to 17:06) and
+- **Route 8 loses its short northbound trips in the join** (corrected 2026-12-03: one case of a network-wide miss on lead-in patterns, see `docs/2026-12-03-transit-almanac-lead-in-join-scan.md`). Pids 10949 (7 trips, starting 15:21 to 17:06) and
   10954 (8 trips, starting 07:51 to 10:06) both start at Halsted & 41st Street. On 2026-11-13:
   - The archive holds a run for all 15, and each run's `sched_start_sec` is 97 to 99 s before the timetable's
     first departure.
