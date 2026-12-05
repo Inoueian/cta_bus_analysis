@@ -2,7 +2,7 @@
 
 Status: draft
 Owner: Satoru  ·  Date: 2026-12-01 (split from `specs/wait-time-distribution.md`, whose Method 5 and 6 it was). Revised
-2026-12-05 after main's PR #39: ADRs renumbered, the script passes pattern stops for the last-stop rule, two caveats added.  ·  TODO item: Phase 1, Next — "Wait-time script and the first read of the real view — `scripts/route_waits.py` over a rebuilt `data/route_run_level/`, a notebook with a Findings cell and a dated `docs/` note (`/finding`): the reader's first run on real data, which confirms its QA and pins the estimate in `specs/run-level-reader.md` Method 2 (about 1.3M of the 3,631,433 raw-CSV rows leave as `primary_source_absent` until the archive half lands); the first results' wait table reproduced from day cells (route 65's already reproduces, `docs/2026-12-01-route-65-wait-uncertainty.md`); raw-CSV waits for 2026-08-13 to 2026-09-27; whether Mon to Thu are alike on routes 8 and 66 ([ADR-017](DECISIONS.md) point 4); the interval's coverage on routes 8 and 66 ([ADR-018](DECISIONS.md)). After the wait-time item, whose functions it calls. Spec: specs/wait-time-real-data.md (draft)"
+2026-12-05 after main's PR #39: ADRs renumbered, the script passes pattern stops for the last-stop rule, two caveats added; (f) splits daytime from the service edges.  ·  TODO item: Phase 1, Next — "Wait-time script and the first read of the real view — `scripts/route_waits.py` over a rebuilt `data/route_run_level/`, a notebook with a Findings cell and a dated `docs/` note (`/finding`): the reader's first run on real data, which confirms its QA and pins the estimate in `specs/run-level-reader.md` Method 2 (about 1.3M of the 3,631,433 raw-CSV rows leave as `primary_source_absent` until the archive half lands); the first results' wait table reproduced from day cells (route 65's already reproduces, `docs/2026-12-01-route-65-wait-uncertainty.md`); raw-CSV waits for 2026-08-13 to 2026-09-27; whether Mon to Thu are alike on routes 8 and 66 ([ADR-017](DECISIONS.md) point 4); the interval's coverage on routes 8 and 66 ([ADR-018](DECISIONS.md)). After the wait-time item, whose functions it calls. Spec: specs/wait-time-real-data.md (draft)"
 Tags: `kind:spec source:mansueto stage:view topic:metrics topic:qa-table`
 
 ## Question
@@ -62,7 +62,8 @@ root under `tmp_path`).
    - (f) the interval's coverage on routes 8 and 66, as the route 65 note measured it: per weekday type, every stop-hour cell
      with all of that weekday's days in `COMPARISON_WINDOW`, 150 random subsets of 3, 4, 6 and 8 days (seed 1), the share
      whose interval contains the all-days value, overall and among subsets whose half-width is at most `WIDTH_RULE_CHECK` of
-     the mean.
+     the mean, reported separately for `DAYTIME_HOURS` and the service edges (route 65: 90% to 96% against 84% to 90%,
+     `docs/2026-12-05-route-65-interval-edge-hours.md`).
 3. **Note.** The Findings cell and a dated note state the results and these caveats: short-turns are invisible in Mansueto and
    trip ends are extrapolated (playbook gotcha); a run can span the overnight layover (on 2025-10-14 one 9368 run dated
    2025-10-13 has 64 arrivals from 00:01 to 04:58); on the fixture days 11.3% and 11.6% of consecutive arrivals at a stop are
