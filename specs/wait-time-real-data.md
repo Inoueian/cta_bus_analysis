@@ -1,7 +1,8 @@
 # Spec: Wait-time script and the first read of the real view
 
 Status: draft
-Owner: Satoru  ·  Date: 2026-12-01 (split from `specs/wait-time-distribution.md`, whose Method 5 and 6 it was).  ·  TODO item: Phase 1, Next — "Wait-time script and the first read of the real view — `scripts/route_waits.py` over a rebuilt `data/route_run_level/`, a notebook with a Findings cell and a dated `docs/` note (`/finding`): the reader's first run on real data, which confirms its QA and pins the estimate in `specs/run-level-reader.md` Method 2 (about 1.3M of the 3,631,433 raw-CSV rows leave as `primary_source_absent` until the archive half lands); the first results' wait table reproduced from day cells (route 65's already reproduces, `docs/2026-12-01-route-65-wait-uncertainty.md`); raw-CSV waits for 2026-08-13 to 2026-09-27; whether Mon to Thu are alike on routes 8 and 66 ([ADR-017](DECISIONS.md) point 4); the interval's coverage on routes 8 and 66 ([ADR-018](DECISIONS.md)). After the wait-time item, whose functions it calls. Spec: specs/wait-time-real-data.md (draft)"
+Owner: Satoru  ·  Date: 2026-12-01 (split from `specs/wait-time-distribution.md`, whose Method 5 and 6 it was). Revised
+2026-12-05 after main's PR #39: ADRs renumbered, the script passes pattern stops for the last-stop rule, two caveats added.  ·  TODO item: Phase 1, Next — "Wait-time script and the first read of the real view — `scripts/route_waits.py` over a rebuilt `data/route_run_level/`, a notebook with a Findings cell and a dated `docs/` note (`/finding`): the reader's first run on real data, which confirms its QA and pins the estimate in `specs/run-level-reader.md` Method 2 (about 1.3M of the 3,631,433 raw-CSV rows leave as `primary_source_absent` until the archive half lands); the first results' wait table reproduced from day cells (route 65's already reproduces, `docs/2026-12-01-route-65-wait-uncertainty.md`); raw-CSV waits for 2026-08-13 to 2026-09-27; whether Mon to Thu are alike on routes 8 and 66 ([ADR-017](DECISIONS.md) point 4); the interval's coverage on routes 8 and 66 ([ADR-018](DECISIONS.md)). After the wait-time item, whose functions it calls. Spec: specs/wait-time-real-data.md (draft)"
 Tags: `kind:spec source:mansueto stage:view topic:metrics topic:qa-table`
 
 ## Question
@@ -25,7 +26,7 @@ on the mean wait holds its level where days are plenty (ADR-018; measured so far
 
 | Output | Path / function | Schema | Grain |
 |---|---|---|---|
-| Script | `scripts/route_waits.py --root data/route_run_level --routes 8 65 66 --start --end [--hours 6-20] [--index <pinned manifest>] [--out data/waits/<start>_<end>/]`; `main(argv)` | `cells.parquet` (`WAIT_CELL_COLUMNS`), `histogram.parquet` (`WAIT_HISTOGRAM_COLUMNS`), `qa.csv` (`WAIT_QA_COLUMNS`: per route the reader's `primary_source` stage, then `wait_arrivals`, `headways`, `wait_cells`) | as `cta.waits` |
+| Script | `scripts/route_waits.py --root data/route_run_level --routes 8 65 66 --start --end [--hours 6-20] [--index <pinned manifest>] [--pattern-cache data/cta_api_cache] [--out data/waits/<start>_<end>/]`; `main(argv)` | `cells.parquet` (`WAIT_CELL_COLUMNS`), `histogram.parquet` (`WAIT_HISTOGRAM_COLUMNS`), `qa.csv` (`WAIT_QA_COLUMNS`: per route the reader's `primary_source` stage, then `wait_arrivals`, `headways`, `wait_cells`) | as `cta.waits` |
 | Notebook | `notebooks/routes_8_65_66_waits.ipynb`, Findings cell | — | — |
 | Note | `docs/<date>-routes-8-65-66-waits.md` (`/finding`) | — | — |
 | Pinned estimate | `specs/run-level-reader.md` Method 2: the ~1.3M `primary_source_absent` rows replaced by the measured count | — | — |
@@ -39,7 +40,9 @@ root under `tmp_path`).
 1. **Script.** For each route in turn (memory: one route of a few months, route 65's three months being 840,744 arrivals):
    `read_run_level(root, routes=[route], start=start − 1 day, end=end + 1 day, columns=WAIT_INPUT_COLUMNS, index=index)`, so
    late-evening runs filed under `end` + 1 and post-midnight ones under `start` − 1 are neighbours; then `headways(view,
-   index=index)` with the default `hold_archive` (the script has no switch for it); then `wait_cells(h, start=start, end=end,
+   pattern_stops, index=index)` with the default `hold_archive` (the script has no switch for it), `pattern_stops` being
+   `cta.bustracker.pattern_stops_table` of the view's pattern ids read from `--pattern-cache` (no API call; a pid missing from
+   the cache raises); then `wait_cells(h, start=start, end=end,
    hours=hours)`. Results and QA tables are concatenated over routes and written only under `--out`. A window longer than
    `MAX_WINDOW_DAYS` raises `ValueError`: whole-history runs need a chunking this spec does not define.
 2. **Report**, in the notebook, on the rebuilt view:
@@ -67,7 +70,11 @@ root under `tmp_path`).
    14% of daytime rider time); on 28 raw-CSV days route 65 has 0.6% to 1.8% of its fixes under pids the view lacks (29292,
    28316; `docs/2026-11-15-routes-8-65-66-run-level-qa.md`), which `RETIRED_PID_FREE_FROM` does not cover; the Mon to Thu
    means of route 65 move by month (10.9, 12.0, 12.7 min east, May to July), so a window spanning months averages a moving
-   quantity.
+   quantity; until the adapter drops them, Mansueto's midnight duplicates put a phantom bus in the cells of about 22:00 to
+   01:00 (`docs/2026-12-05-mansueto-midnight-duplicate-trips.md`; (b), (c), (e) and (f) are daytime and barely touched); and
+   the raw CSVs, like the archive, leave arrival holes where fix pairs are over their cap (660 s), so a raw-CSV headway can
+   span a missed arrival (`docs/2026-12-03-gtfsrt-dashboard-review.md` method table; playbook "Archive arrivals go missing
+   where fix pairs are over 180 s apart…").
 
 ## Thresholds and exclusions
 
@@ -92,7 +99,7 @@ None. Hand-built roots under `tmp_path` in the layout of `test_read_run_level_la
 `tests/test_route_waits.py`.
 
 - [ ] `test_route_waits_outputs`: on a hand-built root with routes `r1` and `r2` (`mansueto_raw` rows, 2026-09-20 to
-      2026-09-22), `main([...])` for 2026-09-21 writes `cells.parquet`, `histogram.parquet` and `qa.csv` under `--out` and nothing
+      2026-09-22, on patterns `6656` and `6657` at ranks below their last, `--pattern-cache tests/fixtures/getpatterns`), `main([...])` for 2026-09-21 writes `cells.parquet`, `histogram.parquet` and `qa.csv` under `--out` and nothing
       else, and leaves the root unchanged; the files equal concatenating, per route, `wait_cells(headways(read_run_level(...)))`
       with the padded dates; `qa.csv` has, per route, the stages `primary_source`, `wait_arrivals`, `headways` and `wait_cells`,
       and its reasons sum to `rows_in − rows_out` per route and stage; a window of `MAX_WINDOW_DAYS` + 1 days raises `ValueError`.
