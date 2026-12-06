@@ -28,7 +28,7 @@ bunching visible, and its day count and an interval on the mean, so a cell built
 | Output | Path / function | Schema | Grain |
 |---|---|---|---|
 | Headways | `cta.waits.headways(view, pattern_stops, *, index=None, hold_archive=ARCHIVE_HELD_BACK) -> (headways, qa)` | `HEADWAY_COLUMNS = STOP_KEY + ["source", "prev_arrival_time", "arrival_time", "headway_s"]`; ids and `source` str, times `datetime64[ns, UTC]`, `headway_s` float64. QA: `WAIT_QA_COLUMNS = ["route"] + cta.qa.QA_COLUMNS`, stages `STAGE_ARRIVALS = "wait_arrivals"`, `STAGE_HEADWAYS = "headways"` | one row per kept headway, sorted by STOP_KEY, `arrival_time`; QA one row per route, stage and reason (`cta.qa.qa_rows`) |
-| Wait cells | `cta.waits.wait_cells(headways, *, start=None, end=None, hours=None) -> (cells, histogram, qa)` | `WAIT_CELL_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "n_days", "n_headways", "rider_s", "mean_wait_s", "mean_wait_lo_s", "mean_wait_hi_s", "even_wait_s", "p50_wait_s", "p75_wait_s", "p90_wait_s", "p95_wait_s", "share_over_10_min", "share_over_15_min"]` (`hour_to` exclusive; hours and counts int64; seconds and shares float64; the bounds NaN when `n_days` is 1; percentiles and shares carry no interval). `WAIT_HISTOGRAM_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "bin_start_s", "share"]` (`bin_start_s` int64, `share` float64). QA: `WAIT_QA_COLUMNS`, stage `STAGE_CELLS = "wait_cells"` | cells: one row per (STOP_KEY, `source`, `day_type`, `hour_from`, `hour_to`) with `rider_s` > 0, sorted by STOP_KEY, `source`, `DAY_TYPES` order, `hour_from`; histogram, sorted likewise then by `bin_start_s`: one row per cell and `WAIT_BIN_S` bin from 0 to its last bin with a positive share, zeros between kept, shares summing to 1; QA as above, rows are headways |
+| Wait cells | `cta.waits.wait_cells(headways, *, start: str | None = None, end: str | None = None, hours: list[tuple[int, int]] | None = None) -> (cells, histogram, qa)` | `WAIT_CELL_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "n_days", "n_headways", "rider_s", "mean_wait_s", "mean_wait_lo_s", "mean_wait_hi_s", "even_wait_s", "p50_wait_s", "p75_wait_s", "p90_wait_s", "p95_wait_s", "share_over_10_min", "share_over_15_min"]` (`hour_to` exclusive; hours and counts int64; seconds and shares float64; the bounds NaN when `n_days` is 1; percentiles and shares carry no interval). `WAIT_HISTOGRAM_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "bin_start_s", "share"]` (`bin_start_s` int64, `share` float64). QA: `WAIT_QA_COLUMNS`, stage `STAGE_CELLS = "wait_cells"` | cells: one row per (STOP_KEY, `source`, `day_type`, `hour_from`, `hour_to`) with `rider_s` > 0, sorted by STOP_KEY, `source`, `DAY_TYPES` order, `hour_from`; histogram, sorted likewise then by `bin_start_s`: one row per cell and `WAIT_BIN_S` bin from 0 to its last bin with a positive share, zeros between kept, shares summing to 1; QA as above, rows are headways |
 | Day type | `cta.calendar.day_type(dates) -> Series`, `cta.calendar.DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")` (ADR-017; travel time reuses both) | input a Series of ISO date strings or `datetime.date` values, as `calendar_flag` takes `service_date`; str values of `DAY_TYPES`, the input's index | one per date |
 | Retired-pid cut | `cta.calendar.RETIRED_PID_FREE_FROM = {"65": "2026-07-01", "66": "2025-07-01"}` (route 8: none) | route → first service date from which no run is known missing under a retired pid | one per route |
 | QA baseline case | `cta.qa_baseline.FIXTURE_CASES["waits_2025_12_02_routes8_65_66"]`: the fixture's view as in `test_waits_fixture_2025_12_02`, through `one_source_per_day`, `headways(view, pattern_stops)` with the pattern table of `tests/fixtures/getpatterns/` and default keywords, and `wait_cells(start=end="2025-12-02", hours=None)`; the wait QA of its three stages, key = route | `BASELINE_COLUMNS` | — |
@@ -77,7 +77,8 @@ Use pandas inside and at the boundary: a call covers one route and a few months 
    Keep every other pair as a headway, a pair at equal times included (0 s; it carries no rider time, Method 5). The stage's
    `rows_in` is kept arrivals minus stop keys.
 5. **Rider time.** Clip each headway (a, b) to [`start` 00:00, `end` + 1 day 00:00) Chicago, each side only when given
-   (`None` leaves it open). Cut what remains at UTC hour boundaries, which are Chicago's clock-hour boundaries because its
+   (`None` leaves it open; `start` and `end` are inclusive ISO date strings, Chicago dates, as `read_run_level` takes them).
+   Cut what remains at UTC hour boundaries, which are Chicago's clock-hour boundaries because its
    offsets are whole hours (playbook "`Timestamp.floor("h")` raises on Chicago's repeated fall-back hour"), and give each
    piece [s, e) the Chicago date and hour of s. Keep only pieces of positive length inside `hours` (Method 6). A headway left
    with no piece leaves QA stage `wait_cells` as `no_rider_time` (rows of that stage are headways): wholly outside the window
@@ -113,7 +114,7 @@ Use pandas inside and at the boundary: a call covers one route and a few months 
 |---|---|---|---|
 | `RETIRED_PID_FREE_FROM` (`cta/calendar.py`) | `{"65": "2026-07-01", "66": "2025-07-01"}`; route 8 whole history | first month whose rows under retired pids are under 0.5% of the route's (route 8 0.16% to 0.44% while present; 66 0.97% in 2025-06, none from 2025-07; 65 1.55% in 2026-06, none from 2026-07). Runs under retired pids are missing from the view, and a missing run merges two headways (playbook "`rt_to_pid.csv` is stale and incomplete"): a missing share p raises an evenly spaced mean wait by about 2p, so 0.5% is about 1%, under 0.1 minute at the reference stops of routes 8 and 66. Every date lies in the Mansueto history, so only Mansueto rows leave by it (owner, 2026-11-30). Necessary, not sufficient: pid 29292 has no Mansueto parquet, so its runs cannot show in the share, and route 65's completeness from 2026-07-01 stays unverified until the Later item "Route 65's recurring weekday gaps" | at 1% route 66 gains 2025-06 (0.97%, too close to call); route 65 has no earlier month under 1.5% |
 | `ARCHIVE_HELD_BACK` (`cta/waits.py`) | `True` | Two known faults of archive days, until the items that fix them land. 2026-10-11 (the Chicago Marathon): 56.6% of route 8's raw fixes, 48.0% of route 65's and 32.6% of route 66's under temporary pids from about 07:20 to 18:55; 327 runs against 521 to 570 on other Sundays; `calendar_flag` empty (`docs/2026-11-15-routes-8-65-66-run-level-qa.md`; playbook "A pid list built from a few sampled days misses event days and occasional patterns"; TODO.md Later, "Event days"). The 180 s cap's arrival holes merge headways: on 2026-10-29, random-arrival waits rise at 118 of 1,296 stops, up to +31% (`docs/2026-12-03-archive-bracket-cap-arrival-holes.md`; playbook "Archive arrivals go missing where fix pairs are over 180 s apart…"; TODO.md Foundation). The raw CSVs are not held back: they have the same kind of hole at their 660 s cap (85 of 21,834 pairs on the 2026-10-22 raw fixture day, 0.39%, against 355 of 116,432, 0.30%, over the archive's 180 s on its 2026-10-29 fixture day), unmeasured as arrivals, but they are the only source for 2026-08-13 to 2026-09-27, so their cells are labelled `mansueto_raw` and carry the caveat (`specs/wait-time-real-data.md`). Moot until the archive half of the view lands | set False when both the Later item "Event days" and the Foundation item on the 180 s cap land (Rule 2: spec and QA table). If that item keeps the cap and drops headways across holes, its reason lands in this spec and `run_id` returns to `WAIT_INPUT_COLUMNS` |
-| `last_stop_arrival` | an arrival at its pattern's largest `stop_rank` | owner, 2026-12-05: a bus ending its trip there takes no rider onward, so it is not the next bus for a rider at that stop. On the 2025-12-02 fixture: 636 arrivals of routes 8 and 66; it empties five stop keys that are only ever a pattern's end (363 keys become 358), and at stops where a short pattern ends mid-route it raises the daytime mean wait by 0.1 to 1.7 minutes (route 8 south at `14863`: 8.7 to 10.4) | keeping them understates the wait where a short pattern ends mid-route |
+| `last_stop_arrival` | an arrival at its pattern's largest `stop_rank` | owner, 2026-12-05: a bus ending its trip there takes no rider onward, so it is not the next bus for a rider at that stop. On the 2025-12-02 fixture: 636 arrivals of routes 8 and 66; it empties five stop keys that are only ever a pattern's end (363 keys become 358), and at the four stops where a short pattern ends mid-route and other patterns still call it raises the daytime (06:00 to 19:59) mean wait by 0.1 to 1.6 minutes (route 8 south at `14863`: 8.75 to 10.36) | keeping them understates the wait where a short pattern ends mid-route |
 | `spans_known_gap` | any overlap with an archive `known_gaps` window, outage or reduced polling alike | a missed poll can hide an arrival whatever the v2 manifest spec decides for pairs (playbook "Archive known gaps include reduced-polling windows, not only outages": 24.6 h on 2026-11-04 and 11-05). None while the hold is on | keeping reduced-polling pairs keeps headways that may hide an arrival |
 | `source_change` | the two arrivals' sources differ | handoff days lose after-midnight arrivals (`specs/run-level-reader.md` Method 6), and the imputations differ | a cross-source headway mixes two imputations |
 | `MAX_HEADWAY_S` | 7200 | fixture days 2025-10-14 and 2025-12-02: daytime gaps (06:00 to 20:59) reach 67.5 min (route 8 north from 17:40, at consecutive stops a minute apart; whether the buses did not run or runs are missing from the data is not established); last-to-first-bus gaps 194 to 295 min on all three routes; route 66's owl headways at Chicago & Kilbourn (`525`) reach 35 min; every gap between 70 and 194 min touches one run whose arrivals span the overnight layover; route 65's recurring July gaps are about 64 min (cause also open, TODO.md Later). Owner, 2026-11-30: overnight waits are not of interest | under about 65 min it drops the daytime gaps the data show, whatever their cause, and flatters waits; 70 to 194 min moves only route 8's 00:00 to 04:59 cells on the fixtures |
@@ -149,12 +150,13 @@ Hand-built defaults (a case names only what differs):
 - View rows, `WAIT_INPUT_COLUMNS`: route `8` (no `RETIRED_PID_FREE_FROM` cut), direction `Northbound`, stop `S1`, source
   `mansueto`, pattern `P1` at `stop_sequence_index` 1, on Tuesday 2025-12-02, `service_date` the Chicago date of
   `arrival_time`; ids `str`, times `datetime64[ns, UTC]`. "Arrivals at T1, T2, …" is one such row per time, and "a
-  headway T1 to T2" is the arrivals at T1 and T2. Rows are passed in the order a case lists them.
+  headway T1 to T2" is the arrivals at T1 and T2. Rows are passed in the order a case lists them. Sources are labels here:
+  neither function reads declared coverage, so a case may date a row of any source anywhere.
 - `pattern_stops`, `PATTERN_STOP_COLUMNS`: pattern `P1` with `stop_rank` 0 to 4 at stops `S0` to `S4` (last rank 4), and
   pattern `P2`, its short turn, with `stop_rank` 0 to 3 at stops `S0` to `S3` (last rank 3).
 - `headways(view, pattern_stops)` with `index=None` and `hold_archive` at its default (True); `wait_cells(headways)` with
-  `start=None`, `end=None`, `hours=None`. A case that names only a `wait_cells` keyword passes the default view through
-  both.
+  `start=None`, `end=None`, `hours=None`. A case that names only a `wait_cells` keyword passes its arrivals through
+  `headways` at its defaults, then `wait_cells`.
 - `KG`, a hand-built index in the shape of `tests/test_calendar.py`'s: `{"known_gaps": [{"start": "2026-10-29T07:15-05:00",
   "end": "2026-10-29T07:30-05:00", "feeds": ["bus"], "note": "test"}]}`.
 
@@ -249,13 +251,11 @@ Hand-built defaults (a case names only what differs):
     cell with `rider_s` 0 and a NaN mean.
   - a headway 02:00 to 03:00 with `hours=[(6, 20)]` → no cell; `no_rider_time`. *Pins:* Method 5, `hours`. *Catches:* keeping
     the headway in a cell outside `hours`.
-  - 2025-11-02 06:30Z to 07:30Z (01:30 CDT to 01:30 CST), `start=end="2025-11-02"` → one `Sun` hour-1 cell, `rider_s`
+  - 2025-11-02 06:30Z to 07:30Z (01:30 CDT to 01:30 CST), `start=end="2025-11-02"` → one hour-1 cell, `rider_s`
     3600, `mean_wait_s` 1800. *Pins:* Method 5, UTC-hour cuts. *Catches:* `Timestamp.floor("h")` on local time (raises), or
     two hour-1 rows.
   - 2026-03-08 07:30Z to 08:30Z (01:30 CST to 03:30 CDT) → hour 1 (`rider_s` 1800, `mean_wait_s` 2700) and hour 3 (1800,
     900), no hour 2. *Pins:* Method 5. *Catches:* cutting at local hours.
-  - 00:20 to 00:40 on Saturday 2025-12-06, both arrivals with `service_date` 2025-12-05 → a `Sat` hour-0 cell. *Pins:*
-    Method 5, the piece's Chicago date. *Catches:* taking the day from `service_date` (`Fri`).
   - each case above → Σ `rider_s` over its cells equals the seconds of its headways inside the window and `hours`, and the
     `wait_cells` reasons sum to `rows_in − rows_out`. *Pins:* Method 5. *Catches:* counting a cut twice, or rider time
     before a key's first arrival.
@@ -273,16 +273,20 @@ Hand-built defaults (a case names only what differs):
     piece's length instead of the headway's (450 and 1350).
   - arrivals at 14:00, 14:15, 14:45 and 15:45 → hour 14 holds waits on [0, 900], [0, 1800] and [2700, 3600], none between
     1800 and 2700, so P(wait ≤ 1800) is exactly 0.75: p75 1800. *Pins:* Method 6, the percentile rule. *Catches:*
-    interpolating across the flat stretch (2250) or taking its upper end (2700).
+    interpolating across the flat stretch (2250) or taking its upper end (2700). The tie is exact only if durations are
+    summed exactly (integer seconds or nanoseconds; every fraction here is 0.25 or 0.5): a rounding error would move p75
+    by 900 s.
   - the same headway with `hours=[(6, 20)]` → one cell, `hour_from` 6, `hour_to` 20, `rider_s` 3600, `mean_wait_s` 1800;
     with `hours=[(14, 15), (15, 16)]` → the two cells of `hours=None`. *Pins:* Method 6, hour ranges. *Catches:* an
     inclusive `hour_to`.
-  - `hours=[(14, 16), (15, 17)]`, `[(20, 6)]`, `[(6, 6)]` and `[(6, 25)]` → `ValueError`. *Pins:* Method 6.
+  - `hours=[(14, 16), (15, 17)]`, `[(20, 6)]`, `[(6, 6)]`, `[(-1, 3)]` and `[(6, 25)]` → `ValueError`. *Pins:* Method 6.
   - 2025-11-02 06:30Z to 07:30Z, cut in two pieces of hour 1 → `n_headways` 1. *Pins:* Method 6, `n_headways`. *Catches:*
     counting pieces.
   - arrivals at 07:00, 07:10 and 07:20 on Thursday 2026-07-23 (`mansueto`) and on Thursday 2026-08-13 (`mansueto_raw`) →
     two `Thu` hour-7 cells, one per source, each `rider_s` 1200 and `n_days` 1. *Pins:* Method 6. *Catches:* pooling
     sources.
+  - 00:20 to 00:40 on Saturday 2025-12-06, both arrivals with `service_date` 2025-12-05 → a `Sat` hour-0 cell. *Pins:*
+    Method 6, `day_type` of the piece's Chicago date (Method 1). *Catches:* taking the day from `service_date` (`Fri`).
   - arrivals at 07:00 and 07:10 on Friday 2025-12-05, Sunday 2025-12-07, Monday 2025-12-08 and Thursday 2025-12-25 → four
     cells, in the order `Mon`, `Fri`, `Sun`, `holiday`. *Pins:* Method 6, sort order. *Catches:* sorting `day_type`
     alphabetically (`Fri`, `Mon`, `Sun`, `holiday`) or by date (`Fri`, `Sun`, `Mon`, `holiday`).
