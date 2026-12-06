@@ -36,7 +36,7 @@ Write the plan into the conversation before creating or editing any file:
 Use the spec's test names; if an item has none, `test_<item>`. Below the table, list the files you expect to
 create or change: everything the spec's Outputs table names, the files its Preparatory refactor line names
 (listed separately), and nothing else. Keep the table; the report
-ends with it, each row marked done, xfail or open. Then list any Method step, threshold or exclusion that
+includes it, each row marked done, xfail or open. Then list any Method step, threshold or exclusion that
 no case pins: implement it all the same, and name it in the report as untested.
 
 ## Order of work
@@ -50,8 +50,9 @@ no case pins: implement it all the same, and name it in the report as untested.
    fix it or revert it, never the test.
 1. **Tests first.** One pytest per acceptance item, named as in the plan, in `tests/test_<module>.py`. Each
    case of the item is a block of assertions (or a `pytest.mark.parametrize` row with a readable `id`) headed
-   by a comment that carries its *Pins* and *Catches* from the spec, so the test reads alone in review. Run
-   them; they must fail for the right reason (missing function, not import error).
+   by a comment that carries its *Pins* and *Catches* from the spec, so the test reads alone in review.
+   Write *Pins* with the spec's path (`Pins: specs/<slug>.md Method 2`): one test file can hold tests from
+   several specs. Run them; they must fail for the right reason (missing function, not import error).
 2. **Code.** In `cta/` if it exists, otherwise where CLAUDE.md's layout note says. Copy the shape of the prior-art module the spec names before designing a new one. Thresholds are named module constants with an evidence comment. Identifiers are strings; timestamps tz-aware UTC. DuckDB for anything over ~1M rows; return pandas at function boundaries.
 3. **QA table.** Every stage emits rows in, rows out and reason counts. A test asserts the reasons sum to the difference.
 4. **Run `python -m pytest -q`** for the whole suite, not just the new file. Fix what you broke.

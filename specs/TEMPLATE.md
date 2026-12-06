@@ -51,7 +51,8 @@ Every committed file the acceptance tests read, built with `/fixture`. Existing 
 Concrete, runnable. One item per pytest function, starting with its name and fixture; under it one
 sub-bullet per case: input → expected. *Pins:* the Method step, threshold or rule it checks. *Catches:* the
 wrong implementation it rules out (schema, dtype and reason-sum cases may leave it out). Every Method step
-is pinned by at least one case. Every number is a requirement unless marked `~N` or "(estimate; measure,
+is pinned by at least one case, and a test function's hand-built cases pin one step (the fixture and
+QA-table tests may span them). Every number is a requirement unless marked `~N` or "(estimate; measure,
 then pin)"; `/implement` may correct only marked numbers. About eight test functions at most; split the
 spec by module otherwise.
 

@@ -47,8 +47,9 @@ stops and says so at that point rather than iterating.
 ## Spec size (measured 2026-12-06)
 
 The 2026-11-05 hardening commit (`bdfb640`) tightened the spec cap from about 150 to about 120 lines and
-eight acceptance items. It cited no measurement. On 2026-12-06 `/spec` dropped the line cap for one module
-and about eight test functions, with the cases under a test function uncapped.
+eight acceptance items. It cited no measurement. On 2026-12-06 `/spec` replaced the line cap with a cap of
+one module and about eight test functions; the cases under a test function are uncapped, and a test
+function's hand-built cases pin one Method step.
 
 - Of the 13 `done` specs on main, 10 are over 120 lines (125 to 186) and 3 are under (90, 96, 98).
   `tests/` holds no `xfail`.

@@ -63,6 +63,8 @@ the ones that matter:
 - **Every Method step is pinned.** Each numbered Method step, threshold and new exclusion is named by at
   least one case's *Pins*. A requirement no case pins can be missed with the suite green: add a case or cut
   the requirement.
+- **One step per test function.** The hand-built cases of a test function pin one Method step or stage; a
+  function whose cases pin several is two functions. The fixture test and the QA-table test may span stages.
 - **Numbers in acceptance tests are requirements unless marked.** Mark a number you have not measured on the
   committed fixture as `~N` or "(estimate; measure, then pin)". `/implement` may correct only marked numbers;
   an unmarked number it cannot meet becomes an xfail and a report line, so mark every count, size and ratio
@@ -71,10 +73,10 @@ the ones that matter:
 - Status is `draft` when written by an agent. Only the owner flips it to `ready`.
 
 Size a spec by its work, not its lines: one module (one adapter, one view, one script) and about eight
-test functions; the cases under a test function are not capped. A spec that needs more is two specs, split
-by module, not by feature. There is no line cap (why: `docs/2026-11-05-model-routing.md`, "Spec size").
-What an implementer misses is a requirement no case pins or an instruction buried in background, which the
-rules above address.
+test functions; the cases under a test function are not capped, since they all pin one step. A spec that
+needs more is two specs, split by module, not by feature. There is no line cap (why:
+`docs/2026-11-05-model-routing.md`, "Spec size"). What an implementer misses is a requirement no case
+pins or an instruction buried in background, which the rules above address.
 
 ## Reviewing
 
@@ -90,6 +92,7 @@ Return a checklist, each line pass or gap with the fix:
 - [ ] Every case reads alone: input → expected, *Pins*, and *Catches* where the check is not self-evident.
 - [ ] Hand-built defaults are stated once; no case depends on a route, source, date or rank the spec leaves open.
 - [ ] Every Method step, threshold and new exclusion is pinned by at least one case.
+- [ ] Each test function's hand-built cases pin one Method step or stage (fixture and QA-table tests may span them).
 - [ ] Every number in an acceptance test is measured on the fixture or marked as an estimate.
 - [ ] A QA-table test exists.
 - [ ] Out of scope is non-empty.
