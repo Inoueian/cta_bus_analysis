@@ -267,19 +267,20 @@ Hand-built defaults (a case names only what differs):
     480, p75 780, p90 960, p95 1020, `share_over_10_min` 0.4, `share_over_15_min` 0.15; histogram 0.1 in bins 0 and 60,
     0.05 in bins 120 to 1020. *Pins:* Method 6, `WAIT_QUANTILES`, `WAIT_OVER_MINUTES`, `WAIT_BIN_S`. *Catches:* an
     unweighted mean of half-headways (300) for the rider's mean wait.
-  - one headway, 14:45 to 15:45 → hour 14's histogram: 60 rows, `bin_start_s` 0 to 3540, 0 from 0 to 2640 and 1/15 from
-    2700 to 3540. *Pins:* Method 6, histogram. *Catches:* dropping leading zero bins.
-  - the same headway → hours 14 and 15 each `even_wait_s` 1800. *Pins:* Method 6, `even_wait_s`. *Catches:* dividing by the
-    piece's length instead of the headway's (450 and 1350).
   - arrivals at 14:00, 14:15, 14:45 and 15:45 → hour 14 holds waits on [0, 900], [0, 1800] and [2700, 3600], none between
     1800 and 2700, so P(wait ≤ 1800) is exactly 0.75: p75 1800. *Pins:* Method 6, the percentile rule. *Catches:*
     interpolating across the flat stretch (2250) or taking its upper end (2700). The tie is exact only if durations are
     summed exactly (integer seconds or nanoseconds; every fraction here is 0.25 or 0.5): a rounding error would move p75
     by 900 s.
+  - one headway, 14:45 to 15:45 → hour 14's histogram: 60 rows, `bin_start_s` 0 to 3540, 0 from 0 to 2640 and 1/15 from
+    2700 to 3540. *Pins:* Method 6, histogram. *Catches:* dropping leading zero bins.
+  - the same headway → hours 14 and 15 each `even_wait_s` 1800. *Pins:* Method 6, `even_wait_s`. *Catches:* dividing by the
+    piece's length instead of the headway's (450 and 1350).
   - the same headway with `hours=[(6, 20)]` → one cell, `hour_from` 6, `hour_to` 20, `rider_s` 3600, `mean_wait_s` 1800;
     with `hours=[(14, 15), (15, 16)]` → the two cells of `hours=None`. *Pins:* Method 6, hour ranges. *Catches:* an
     inclusive `hour_to`.
-  - `hours=[(14, 16), (15, 17)]`, `[(20, 6)]`, `[(6, 6)]`, `[(-1, 3)]` and `[(6, 25)]` → `ValueError`. *Pins:* Method 6.
+  - that headway with `hours=[(14, 16), (15, 17)]`, `[(20, 6)]`, `[(6, 6)]`, `[(-1, 3)]` and `[(6, 25)]` → `ValueError`.
+    *Pins:* Method 6.
   - 2025-11-02 06:30Z to 07:30Z, cut in two pieces of hour 1 → `n_headways` 1. *Pins:* Method 6, `n_headways`. *Catches:*
     counting pieces.
   - arrivals at 07:00, 07:10 and 07:20 on Thursday 2026-07-23 (`mansueto`) and on Thursday 2026-08-13 (`mansueto_raw`) →
@@ -290,8 +291,8 @@ Hand-built defaults (a case names only what differs):
   - arrivals at 07:00 and 07:10 on Friday 2025-12-05, Sunday 2025-12-07, Monday 2025-12-08 and Thursday 2025-12-25 → four
     cells, in the order `Mon`, `Fri`, `Sun`, `holiday`. *Pins:* Method 6, sort order. *Catches:* sorting `day_type`
     alphabetically (`Fri`, `Mon`, `Sun`, `holiday`) or by date (`Fri`, `Sun`, `Mon`, `holiday`).
-  - each case above → `WAIT_CELL_COLUMNS` and `WAIT_HISTOGRAM_COLUMNS` with their dtypes; histogram shares sum to 1 per
-    cell. *Pins:* Method 6; Outputs.
+  - each case above that returns cells → `WAIT_CELL_COLUMNS` and `WAIT_HISTOGRAM_COLUMNS` with their dtypes; histogram
+    shares sum to 1 per cell. *Pins:* Method 6; Outputs.
 - [ ] `test_wait_interval` (hand-built):
   - arrivals every 600 s from 06:00 to 08:00 on one day → both bounds NaN. *Pins:* Method 7. *Catches:* an infinite or
     zero-width interval from one day.
