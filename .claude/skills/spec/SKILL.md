@@ -72,9 +72,9 @@ the ones that matter:
 
 Size a spec by its work, not its lines: one module (one adapter, one view, one script) and about eight
 test functions; the cases under a test function are not capped. A spec that needs more is two specs, split
-by module, not by feature. There is no line cap: 10 of the 13 specs done by 2026-12-06 ran past the old
-120 lines (125 to 186), and no implementation is known to have suffered for it. What an implementer misses
-is a requirement no case pins or an instruction buried in background, which the rules above address.
+by module, not by feature. There is no line cap (why: `docs/2026-11-05-model-routing.md`, "Spec size").
+What an implementer misses is a requirement no case pins or an instruction buried in background, which the
+rules above address.
 
 ## Reviewing
 
