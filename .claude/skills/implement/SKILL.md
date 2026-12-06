@@ -21,6 +21,9 @@ Argument: a path under `specs/`.
    one. Do not read other modules until a test fails for want of one.
 2. If the spec's status is not `ready`, stop and say so; offer `/spec` to review it. Do not implement a draft because it looks fine.
 3. If the spec contradicts itself or an Accepted ADR, stop and ask. Otherwise do not ask; write assumptions down and continue.
+   A hand-built case that leaves open a value deciding whether its rows survive an earlier step (a route,
+   source, date or rank the spec neither names nor defaults) is not a contradiction: pick a value that lets
+   the case test what its *Pins* names, and list it under assumptions.
 4. Confirm every fixture the acceptance tests name exists under `tests/fixtures/`. If one is missing and the spec's Fixtures section says how to build it, build it first with `/fixture` (it owns the source-moved guard, the manifest and the deviation table) and carry its deviation table into this skill's report. Never download more than one archive day, and never pass `--refresh` to the getpatterns builder from here: a missing pattern file is added, a committed one is not rewritten.
 
 ## Plan before code
@@ -33,7 +36,8 @@ Write the plan into the conversation before creating or editing any file:
 Use the spec's test names; if an item has none, `test_<item>`. Below the table, list the files you expect to
 create or change: everything the spec's Outputs table names, the files its Preparatory refactor line names
 (listed separately), and nothing else. Keep the table; the report
-ends with it, each row marked done, xfail or open.
+includes it, each row marked done, xfail or open. Then list any Method step, threshold or exclusion that
+no case pins: implement it all the same, and name it in the report as untested.
 
 ## Order of work
 
@@ -44,7 +48,11 @@ ends with it, each row marked done, xfail or open.
    archive day is cached; say in the report if none was. Commit it alone, with a message that names the spec
    and says "refactor, no behaviour change". If a test fails or a QA number moves, the refactor is wrong:
    fix it or revert it, never the test.
-1. **Tests first.** One pytest per acceptance item, named as in the plan, in `tests/test_<module>.py`. Run them; they must fail for the right reason (missing function, not import error).
+1. **Tests first.** One pytest per acceptance item, named as in the plan, in `tests/test_<module>.py`. Each
+   case of the item is a block of assertions (or a `pytest.mark.parametrize` row with a readable `id`) headed
+   by a comment that carries its *Pins* and *Catches* from the spec, so the test reads alone in review.
+   Write *Pins* with the spec's path (`Pins: specs/<slug>.md Method 2`): one test file can hold tests from
+   several specs. Run them; they must fail for the right reason (missing function, not import error).
 2. **Code.** In `cta/` if it exists, otherwise where CLAUDE.md's layout note says. Copy the shape of the prior-art module the spec names before designing a new one. Thresholds are named module constants with an evidence comment. Identifiers are strings; timestamps tz-aware UTC. DuckDB for anything over ~1M rows; return pandas at function boundaries.
 3. **QA table.** Every stage emits rows in, rows out and reason counts. A test asserts the reasons sum to the difference.
 4. **Run `python -m pytest -q`** for the whole suite, not just the new file. Fix what you broke.
@@ -102,4 +110,4 @@ If the report would list more than two "spec got wrong" items, or the suite cann
 every plan row was attempted, stop there: say the spec needs an owner pass or a stronger model before
 more work, and do not keep iterating.
 
-In this order, briefly: assumptions made; the preparatory refactor commit, if any, with its pytest summary line and the local-day comparison or why there was none; files changed, naming any file outside the spec's Outputs table and why; the plan table with each row's state; the QA table; test results (counts, any xfail and why, any assertion changed after it was first written); anything the spec got wrong or left open. Lead with failures if there are any.
+In this order, briefly: assumptions made; the preparatory refactor commit, if any, with its pytest summary line and the local-day comparison or why there was none; files changed, naming any file outside the spec's Outputs table and why; the plan table with each row's state; the Method steps, thresholds and exclusions no case pins, named as untested; the QA table; test results (counts, any xfail and why, any assertion changed after it was first written); anything the spec got wrong or left open. Lead with failures if there are any.

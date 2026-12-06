@@ -44,8 +44,33 @@ stops and says so at that point rather than iterating.
 - Cloud sessions read the committed `.claude/settings.json` and skill files but not user or local
   settings, so a per-model effort default in `~/.claude/settings.json` affects local runs only.
 
+## Spec size (measured 2026-12-06)
+
+The 2026-11-05 hardening commit (`bdfb640`) tightened the spec cap from about 150 to about 120 lines and
+eight acceptance items. It cited no measurement. On 2026-12-06 `/spec` replaced the line cap with a cap of
+one module and about eight test functions; the cases under a test function are uncapped, and a test
+function's hand-built cases pin one Method step.
+
+- Of the 13 `done` specs on main, 10 are over 120 lines (125 to 186) and 3 are under (90, 96, 98).
+  `tests/` holds no `xfail`.
+- `specs/run-level-reader.md` (150 lines), implemented by Sonnet: no "spec got wrong" item, and a list of
+  behaviours the spec left open (the first item of its implementation notes). It had four review rounds
+  before `ready`.
+- `specs/mansueto-adapter.md` (186 lines, the longest): four facts the data corrected (nine `rt_to_pid.csv`
+  rows for route 3, not two; a 131 KB footer, not 8 KB; 5 of 230 runs not on one service date; the
+  builder's refusal rule). All are wrong facts about the data, not trouble with the spec's length.
+- Neither case supports or contradicts "long specs are fine", and most `/implement` reports are in their
+  sessions, not the repo. Context size is not the constraint: the wait-time spec of PR #40
+  (`specs/wait-time-distribution.md`, not yet on main) is about 29,000 characters, 1.6 times the largest
+  implemented so far (`specs/calendar-module.md`, 18,800), about 7,000 tokens.
+- What a cheaper model can miss: a requirement no test case pins, and an instruction buried in a long
+  Method paragraph (that spec's four steps run 192 to 415 words each). `/spec` now requires each Method
+  step to be pinned by a case and to open with its instruction.
+
 ## How to re-check
 
 Prices: the Claude API pricing page. Frontmatter fields: the Claude Code skills reference
 (`model`, `effort`). Re-measure the routing by comparing, per spec, the number of "spec got wrong"
-report lines and reruns on Sonnet against Opus.
+report lines and reruns on Sonnet against Opus. The first real test of the missing line cap is the
+`/implement` report for `specs/wait-time-distribution.md`: count its "spec got wrong" lines and its
+untested Method steps.
