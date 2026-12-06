@@ -29,8 +29,9 @@ Preparatory refactor: `cta/<module>.py` `<function>` is extracted into / moved t
 change (CLAUDE.md rule 7). Delete this line if existing code needs no reshaping. It is the only thing that
 lets `/implement` restructure files the Outputs table does not name.
 
-Numbered steps. Name every threshold and its evidence. Reference prior art
-(e.g. scorecard.sql step numbers) rather than re-deriving.
+Numbered steps. Each opens with what the code does; evidence goes in the Thresholds table or a cited
+`docs/` note, history in a short citation ("owner, date"). Name every threshold. Reference prior art
+(e.g. scorecard.sql step numbers) rather than re-deriving. Every step is pinned by an acceptance case.
 
 ## Thresholds and exclusions
 
@@ -47,14 +48,25 @@ Every committed file the acceptance tests read, built with `/fixture`. Existing 
 
 ## Acceptance tests
 
-Concrete, runnable. Each becomes one pytest; start each item with its test function name and
-fixture. Every number is a requirement unless marked `~N` or "(estimate; measure, then pin)";
-`/implement` may correct only marked numbers. At most about eight items; split the spec otherwise.
+Concrete, runnable. One item per pytest function, starting with its name and fixture; under it one
+sub-bullet per case: input → expected. *Pins:* the Method step, threshold or rule it checks. *Catches:* the
+wrong implementation it rules out (schema, dtype and reason-sum cases may leave it out). Every Method step
+is pinned by at least one case. Every number is a requirement unless marked `~N` or "(estimate; measure,
+then pin)"; `/implement` may correct only marked numbers. About eight test functions at most; split the
+spec by module otherwise.
 
-- [ ] `test_<name>_rows`: on `tests/fixtures/<x>`, output has N rows and columns [...].
-- [ ] `test_<name>_qa`: QA table reports reasons [...] and they sum to rows_in − rows_out.
-- [ ] `test_<name>_known_case`: trip T crosses stop S at HH:MM:SS ± 10 s (hand-built input).
-- [ ] `test_<name>_fixture_size`: fixture holds ~N rows (estimate; measure, then pin).
+Hand-built defaults: route `<r>`, source `<s>`, service date `<D>`, pattern `<p>` at a rank below its last
+(every field that decides whether a row survives an earlier step; a case names only what differs).
+
+- [ ] `test_<name>_known_case` (hand-built):
+  - a trip with fixes at pdist 0 and 1,000 ft, 60 s apart → reaches stop S (pdist 250 ft) at 15 s ± 1 s.
+    *Pins:* Method 3. *Catches:* taking the nearer fix's time (0 s) instead of interpolating.
+- [ ] `test_<name>_rows` (`tests/fixtures/<x>`):
+  - the fixture → N rows, columns [...] with their dtypes. *Pins:* Outputs.
+- [ ] `test_<name>_qa` (`tests/fixtures/<x>`):
+  - the fixture → reasons [...], summing to rows_in − rows_out per stage. *Pins:* Method 2's exclusions.
+- [ ] `test_<name>_fixture_size` (`tests/fixtures/<x>`):
+  - the fixture → ~N rows (estimate; measure, then pin). *Pins:* Fixtures.
 
 ## Out of scope
 
