@@ -30,7 +30,7 @@ days and 79% at 4. A count of days has no such selection. The owner chose on 202
 
 1. Every wait and travel-time cell carries `n_days`, the service days with data in it, and an interval on its central
    statistic computed with the service day as the unit. For waits: a t-interval at `WAIT_INTERVAL_LEVEL` (0.95) on the
-   rider-weighted mean wait, its lower bound not below 0, none when `n_days` is 1 (`specs/wait-time-distribution.md` Method 4).
+   rider-weighted mean wait, its lower bound not below 0, none when `n_days` is 1 (`specs/wait-time-distribution.md` Method 7).
    The travel-time spec defines its interval on the same unit.
 2. No cell is dropped or flagged for its size, whether by a count of headways or runs or by the width of its interval. This
    replaces ADR-017 point 5.
@@ -78,10 +78,10 @@ playbook gotcha "Holidays and archive outages are flags, not drops"), so a holid
    weekend holiday are not flagged and keep their weekday (playbook, same gotcha: 2026-07-03 counts as `Fri`).
 3. A cell's day is the America/Chicago calendar date of the moment the distribution describes, not the run's
    `service_date`. For a wait that is the rider's arrival at the stop, so Saturday 00:30 is `Sat`
-   (`specs/wait-time-distribution.md` Method 4). The travel-time spec applies the same rule to the bus's arrival at the start
+   (`specs/wait-time-distribution.md` Method 6). The travel-time spec applies the same rule to the bus's arrival at the start
    stop, or says why not.
 4. No days are pooled in stored or published cells until a measurement shows the pooled days alike. The first such
-   measurement is the wait spec's Method 6 (e): per stop key and hour, the difference in mean wait between two weekdays
+   measurement is `specs/wait-time-real-data.md` Method 6 (e): per stop key and hour, the difference in mean wait between two weekdays
    against the noise floor of one weekday's odd against even weeks. A pool, if adopted, is a new ADR that amends this one.
 5. The per-cell gate (`MIN_HEADWAYS_PER_CELL`, 30 in the wait spec) stays a flag, not a filter. A quiet stop's day cells
    get a longer window, not a pooled day.

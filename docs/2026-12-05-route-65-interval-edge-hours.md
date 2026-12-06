@@ -6,7 +6,7 @@ Tags: `kind:measurement source:mansueto topic:metrics topic:thresholds`
 06:00 to 19:59 only. A review of `specs/wait-time-distribution.md` asked whether it holds at the start and end of service,
 where a day can bring very little rider time to an hour cell while the t-quantile still counts it as a whole day, and
 whether counting effective days instead would help. This note answers both. It is evidence for `WAIT_INTERVAL_LEVEL` in that
-spec and for Method 2 (f) of `specs/wait-time-real-data.md`.
+spec and for Method 6 (f) of `specs/wait-time-real-data.md`.
 
 ## Measurement
 

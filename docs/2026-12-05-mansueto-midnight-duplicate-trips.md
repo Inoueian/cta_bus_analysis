@@ -38,7 +38,7 @@ apart; the other 8, four of them on the night of 2026-07-04, are 42 to 209 minut
   different run ids, and both reach every stop of the pattern.
 - **The first results did not see them.** Their headways were built within one service date, and the two copies carry
   different service dates; their windows were 06:00 to 19:59.
-- **The wait spec would.** It orders a stop's arrivals across service dates (`specs/wait-time-distribution.md` Method 2), so
+- **The wait spec would.** It orders a stop's arrivals across service dates (`specs/wait-time-distribution.md` Method 4), so
   a duplicate puts a phantom bus a few minutes behind a real one, mostly between 22:00 and 01:00. Daytime cells are not
   touched by the copies. The other same-vehicle repeats, 30 and 37 a day between 06:00 and 19:59 on the fixture days (0.08% of
   daytime headways, in 2 to 7 run pairs), are two runs of one vehicle id that overlap in time, which one bus cannot drive: on 2025-12-02, vehicle 8674

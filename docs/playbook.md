@@ -360,7 +360,7 @@ Tags: `kind:gotcha stage:figure topic:metrics topic:thresholds`
   over all draws; from 8 days, 95% (`docs/2026-12-01-route-65-wait-uncertainty.md`).
 - Fix: do not gate or flag cells on interval width. Carry the day count and the interval (ADR-018); where a comparison needs a
   minimum, use a named count of days (`MIN_DAYS_FOR_COMPARISON`, `specs/wait-time-real-data.md`). Nothing in `cta/` computes the
-  interval yet: `specs/wait-time-distribution.md` Method 4.
+  interval yet: `specs/wait-time-distribution.md` Method 7.
 
 ### `Timestamp.floor("h")` raises on Chicago's repeated fall-back hour
 Tags: `kind:gotcha stage:view topic:timezone`
@@ -370,19 +370,19 @@ Tags: `kind:gotcha stage:view topic:timezone`
   and CST, `notebooks/route_65_wait_uncertainty.ipynb` section 9).
 - Fix: cut at UTC hour boundaries, which are Chicago's clock-hour boundaries because its offsets are whole hours, then take each
   piece's Chicago date and hour; the repeated hour becomes one cell of two clock hours. `specs/wait-time-distribution.md`
-  Method 3; nothing in `cta/` does it yet.
+  Method 5; nothing in `cta/` does it yet.
 
 ### Archive known gaps include reduced-polling windows, not only outages
 Tags: `kind:gotcha source:archive stage:clean topic:calendar`
 - Symptom: once v2 days are ingested, most of 2026-11-04 and 2026-11-05 leaves the pairs stage as `spans_known_gap`, though the day files hold positions for those hours.
 - Cause: the manifest's `known_gaps` mixes two kinds. Notes beginning "Reduced polling" mark windows where some polls were dropped: 24.6 h on 2026-11-04 09:00 to 2026-11-05 14:36 Chicago time, with a break from 01:00 to 06:00. The rest mark no data (request limit, no polls recorded, a deploy, a server hang). `cta.calendar.known_gaps` keeps every window and `cta.archive.fix_pairs` drops any pair overlapping one. gtfsrt-dashboard counts only the second kind as outages and keeps reduced-polling data, marking the day partial (`docs/2026-12-03-gtfsrt-dashboard-review.md`).
-- Fix: nothing in `cta/` tells them apart yet; the v2 manifest spec decides (TODO.md Foundation, "Archive adapter reads the v2 manifest"). Pairs inside a reduced-polling window that pass [T3] are real observations for travel time. A headway across one may hide a missed arrival, so the wait-time spec treats every window as a gap, reduced polling included (`specs/wait-time-distribution.md` Method 2). Telling them apart changes what is dropped (Rule 2).
+- Fix: nothing in `cta/` tells them apart yet; the v2 manifest spec decides (TODO.md Foundation, "Archive adapter reads the v2 manifest"). Pairs inside a reduced-polling window that pass [T3] are real observations for travel time. A headway across one may hide a missed arrival, so the wait-time spec treats every window as a gap, reduced polling included (`specs/wait-time-distribution.md` Method 4). Telling them apart changes what is dropped (Rule 2).
 
 ### Archive arrivals go missing where fix pairs are over 180 s apart, and the headways across them double
 Tags: `kind:gotcha source:archive stage:impute topic:metrics`
 - Symptom: a run has arrivals before and after a stretch of stops but none inside it. A stop's random-arrival wait reads high on archive days, though its buses ran.
 - Cause: `cta.archive.fix_pairs` drops pairs over `MAX_BRACKET_GAP_S` (180 s, the scorecard's speed rule) before `impute_arrivals`, so stops a dropped pair crossed get no arrival. On 2026-10-29 that is 347 holes more than a 300 s cap would leave. The waits at those stops read up to 31% high, and they cluster where reports regularly go quiet (route 4 Northbound leaving 111th Street; `docs/2026-12-03-archive-bracket-cap-arrival-holes.md`).
-- Fix: nothing in `cta/` handles it yet (TODO.md Foundation, "Settle how archive arrivals treat fix pairs over 180 s"). Before reading waits from archive days, count holes per run as the note's "How to re-check" does; the wait-time spec holds archive days back until that item lands (`ARCHIVE_HELD_BACK`, `specs/wait-time-distribution.md` Method 1). Changing the cap or the arrivals is Rule 2.
+- Fix: nothing in `cta/` handles it yet (TODO.md Foundation, "Settle how archive arrivals treat fix pairs over 180 s"). Before reading waits from archive days, count holes per run as the note's "How to re-check" does; the wait-time spec holds archive days back until that item lands (`ARCHIVE_HELD_BACK`, `specs/wait-time-distribution.md` Method 3). Changing the cap or the arrivals is Rule 2.
 
 ### `data.transitalmanac.app` answers 403 for paths the app does not request
 Tags: `kind:gotcha source:gtfs stage:fetch topic:network`
