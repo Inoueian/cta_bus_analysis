@@ -10,6 +10,47 @@ Statuses:
 
 ---
 
+## ADR-019: A holiday is the date CTA runs the holiday schedule, so a weekend holiday counts on its observed weekday
+Date: 2026-12-07
+Status: Accepted (amends ADR-017; does not supersede it)
+
+### Context
+
+ADR-017 point 2 made `holiday` the dates `cta.calendar.cta_holidays` returns, each holiday's own date, and kept the observed
+weekday of a weekend holiday as its weekday (2026-07-03 as `Fri`). The playbook gotcha "Holidays and archive outages are flags,
+not drops" left open whether CTA runs its Sunday schedule on that weekday. CTA's schedules page says Sunday schedules apply on
+the six holidays "(and/or on their dates of observance)", and its release of 2026-07-02 planned a "Sunday/Holiday schedule" on
+Friday 7/3 and "regularly scheduled service on Sat. 7/4 and Sun. 7/5". Measured on Mansueto rows per day
+(`docs/2026-12-07-cta-holiday-observance.md`): 2026-07-03 ran at Sunday level on routes 8, 65 and 66, and 2026-07-04 at
+Saturday level; the Mondays after the Sunday holidays 2022-12-25 and 2023-01-01 ran Sunday-level mornings on routes 8 and 65.
+ADR-017 separates holidays from weekdays because CTA runs a Sunday schedule on them, so by its own premise 2026-07-03 is a
+holiday and 2026-07-04 a Saturday. The owner decided on 2026-12-07 that dates of observance count as `holiday`.
+
+### Decision
+
+1. `holiday` is a date on which CTA runs one of the six holidays' Sunday schedule: the holiday's own date when it falls Monday
+   to Friday, the Friday before when it falls on a Saturday, the Monday after when it falls on a Sunday. This replaces
+   ADR-017 point 2's second sentence; its first stands (`holiday` takes precedence over the weekday).
+2. A weekend holiday's own date keeps its weekday: a Saturday holiday is `Sat` (one measured case, Independence Day 2026), a
+   Sunday holiday `Sun`.
+3. `cta.calendar.cta_holidays(year)` returns these dates, the ones falling in `year`, so `cta_holidays(2027)` holds
+   2027-12-31, the observed date of New Year's Day 2028. A moved date is named for its holiday with " (observed)"
+   ("Independence Day (observed)"). `calendar_flag` and `day_type` both read it, and the list stays in `cta/calendar.py`
+   only. It lands with `specs/wait-time-distribution.md` Method 1 (Rule 2), which states the test assertions that change.
+
+### Consequences
+
+The Mansueto history keeps 25 holiday service dates: 2022-12-26, 2023-01-02 and 2026-07-03 replace 2022-12-25, 2023-01-01 and
+2026-07-04. Anything that filters on `calendar_flag`, the day slices included, picks up the observed dates when the change
+lands; until then the flag marks the weekend date. `docs/2026-12-01-route-65-wait-uncertainty.md`'s `Fri`, `Sat` and
+`holiday` rows each hold one day the new rule moves; they are not recomputed. The Saturday rule rests on one holiday: CTA's
+"and/or" leaves room for a Saturday Christmas or New Year's Day to run Sunday service on both days. The next cases are
+2027-12-24 and 25 and 2027-12-31 and 2028-01-01, on the archive; a run count per service date in the run-level view checks
+them. Fallback: if both days ran Sunday service, a new ADR flags both for that holiday, and `cta_holidays` and its tests
+follow.
+
+---
+
 ## ADR-018: A distribution cell carries its day count and an interval, not a size gate
 Date: 2026-12-01
 Status: Accepted (amends ADR-017; does not supersede it)

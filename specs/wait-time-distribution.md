@@ -1,7 +1,7 @@
 # Spec: Wait-time distribution at a stop, by day of the week and hour
 
 Status: draft
-Owner: Satoru  ·  Date: 2026-11-30; revised through 2026-12-06 (`git log specs/wait-time-distribution.md` has the history).  ·  TODO item: Phase 1, Next — "Wait-time distribution — `cta/waits.py`: the wait of a rider who turns up at a random time (38% to 78% above half the mean headway at the reference stops, `docs/2026-11-20-routes-8-65-66-first-results.md`) from the run-level reader ([ADR-011](DECISIONS.md)), in cells by stop key (route, direction, stop), day of the week plus holiday ([ADR-017](DECISIONS.md)) and Chicago hour, each with its day count and an interval on the mean wait instead of a size gate ([ADR-018](DECISIONS.md); route 65's July 2026 cells hold 3 or 4 days, daytime half-widths 0.9 to 3.0 min on weekdays, `docs/2026-12-01-route-65-wait-uncertainty.md`). Measured inputs: a wait is only as good as the run list, so each route starts where its rows under retired pids fall under 0.5% (`docs/2026-11-15-routes-8-65-66-run-level-qa.md`: route 65 is missing 5.08% to 7.50% of its rows every month to 2026-05 and none from 2026-07, route 66 2% to 3% to 2025-05 and none from 2025-07, route 8 under 0.5% throughout); archive days are held back until the event-day item (under Later) and the Foundation item on the 180 s cap land; arrivals at detour stops outside their window are already gone (`specs/mansueto-stop-validity.md`); a gap that spans an archive `known_gaps` window is not a headway; the Mansueto parquet fills every stop of a pattern for each trip (99.98% or more of each dominant pattern's runs have at least 90% of its stops), so short-turns are invisible there and waits near trip ends rest on extrapolated arrivals. Route 65's July 2026 waits carry recurring hour-long gaps, 12% to 14% of daytime rider time at its reference stops (item under Later). Reference points from gtfsrt-dashboard (`docs/2026-12-03-gtfsrt-dashboard-review.md`; moved here 2026-12-05 from the dropped Phase 3 excess-wait build), answered 2026-12-05: arrivals at a pattern's last stop leave (owner; a terminating bus carries no rider onward); its "same vehicle returning" is, on Mansueto days, mostly a trip carried twice around midnight (96% of the repeats; the adapter drops one copy, item under Later), and the rest, 0.08% of daytime headways, are two runs of one vehicle id that overlap in time, whether two buses sharing an id or misassigned imputations is not established, too few to act on, so no same-vehicle rule is adopted; waits are reported at every frequency, with the random-arrival assumption stated, since there is no schedule to test 15 minutes against ([ADR-016](DECISIONS.md)); no event-count gate ([ADR-018](DECISIONS.md)); its exclusion of headways over both an hour and 4 × scheduled does not carry over, and `MAX_HEADWAY_S` cuts only at end of service. Spec: specs/wait-time-distribution.md (draft)"
+Owner: Satoru  ·  Date: 2026-11-30; revised through 2026-12-07 (`git log specs/wait-time-distribution.md` has the history).  ·  TODO item: Phase 1, Next — "Wait-time distribution — `cta/waits.py`: the wait of a rider who turns up at a random time (38% to 78% above half the mean headway at the reference stops, `docs/2026-11-20-routes-8-65-66-first-results.md`) from the run-level reader ([ADR-011](DECISIONS.md)), in cells by stop key (route, direction, stop), day of the week plus holiday ([ADR-017](DECISIONS.md), [ADR-019](DECISIONS.md)) and Chicago hour, each with its day count and an interval on the mean wait instead of a size gate ([ADR-018](DECISIONS.md); route 65's July 2026 cells hold 3 or 4 days, daytime half-widths 0.9 to 3.0 min on weekdays, `docs/2026-12-01-route-65-wait-uncertainty.md`). Measured inputs: a wait is only as good as the run list, so each route starts where its rows under retired pids fall under 0.5% (`docs/2026-11-15-routes-8-65-66-run-level-qa.md`: route 65 is missing 5.08% to 7.50% of its rows every month to 2026-05 and none from 2026-07, route 66 2% to 3% to 2025-05 and none from 2025-07, route 8 under 0.5% throughout); archive days are held back until the event-day item (under Later) and the Foundation item on the 180 s cap land; arrivals at detour stops outside their window are already gone (`specs/mansueto-stop-validity.md`); a gap that spans an archive `known_gaps` window is not a headway; the Mansueto parquet fills every stop of a pattern for each trip (99.98% or more of each dominant pattern's runs have at least 90% of its stops), so short-turns are invisible there and waits near trip ends rest on extrapolated arrivals. Route 65's July 2026 waits carry recurring hour-long gaps, 12% to 14% of daytime rider time at its reference stops (item under Later). Reference points from gtfsrt-dashboard (`docs/2026-12-03-gtfsrt-dashboard-review.md`; moved here 2026-12-05 from the dropped Phase 3 excess-wait build), answered 2026-12-05: arrivals at a pattern's last stop leave (owner; a terminating bus carries no rider onward); its "same vehicle returning" is, on Mansueto days, mostly a trip carried twice around midnight (96% of the repeats; the adapter drops one copy, item under Later), and the rest, 0.08% of daytime headways, are two runs of one vehicle id that overlap in time, whether two buses sharing an id or misassigned imputations is not established, too few to act on, so no same-vehicle rule is adopted; waits are reported at every frequency, with the random-arrival assumption stated, since there is no schedule to test 15 minutes against ([ADR-016](DECISIONS.md)); no event-count gate ([ADR-018](DECISIONS.md)); its exclusion of headways over both an hour and 4 × scheduled does not carry over, and `MAX_HEADWAY_S` cuts only at end of service. Spec: specs/wait-time-distribution.md (draft)"
 Tags: `kind:spec source:mansueto source:archive stage:view topic:metrics`
 
 ## Question
@@ -29,10 +29,11 @@ bunching visible, and its day count and an interval on the mean, so a cell built
 |---|---|---|---|
 | Headways | `cta.waits.headways(view, pattern_stops, *, index=None, hold_archive=ARCHIVE_HELD_BACK) -> (headways, qa)` | `HEADWAY_COLUMNS = STOP_KEY + ["source", "prev_arrival_time", "arrival_time", "headway_s"]`; ids and `source` str, times `datetime64[ns, UTC]`, `headway_s` float64. QA: `WAIT_QA_COLUMNS = ["route"] + cta.qa.QA_COLUMNS`, stages `STAGE_ARRIVALS = "wait_arrivals"`, `STAGE_HEADWAYS = "headways"` | one row per kept headway, sorted by STOP_KEY, `arrival_time`; QA one row per route, stage and reason (`cta.qa.qa_rows`) |
 | Wait cells | `cta.waits.wait_cells(headways, *, start: str | None = None, end: str | None = None, hours: list[tuple[int, int]] | None = None) -> (cells, histogram, qa)` | `WAIT_CELL_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "n_days", "n_headways", "rider_s", "mean_wait_s", "mean_wait_lo_s", "mean_wait_hi_s", "even_wait_s", "p50_wait_s", "p75_wait_s", "p90_wait_s", "p95_wait_s", "share_over_10_min", "share_over_15_min"]` (`hour_to` exclusive; hours and counts int64; seconds and shares float64; the bounds NaN when `n_days` is 1; percentiles and shares carry no interval). `WAIT_HISTOGRAM_COLUMNS = STOP_KEY + ["source", "day_type", "hour_from", "hour_to", "bin_start_s", "share"]` (`bin_start_s` int64, `share` float64). QA: `WAIT_QA_COLUMNS`, stage `STAGE_CELLS = "wait_cells"` | cells: one row per (STOP_KEY, `source`, `day_type`, `hour_from`, `hour_to`) with `rider_s` > 0, sorted by STOP_KEY, `source`, `DAY_TYPES` order, `hour_from`; histogram, sorted likewise then by `bin_start_s`: one row per cell and `WAIT_BIN_S` bin from 0 to its last bin with a positive share, zeros between kept, shares summing to 1; QA as above, rows are headways |
-| Day type | `cta.calendar.day_type(dates) -> Series`, `cta.calendar.DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")` (ADR-017; travel time reuses both) | input a Series of ISO date strings or `datetime.date` values, as `calendar_flag` takes `service_date`; str values of `DAY_TYPES`, the input's index | one per date |
+| Day type | `cta.calendar.day_type(dates) -> Series`, `cta.calendar.DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")` (ADR-017, ADR-019; travel time reuses both) | input a Series of ISO date strings or `datetime.date` values, as `calendar_flag` takes `service_date`; str values of `DAY_TYPES`, the input's index | one per date |
+| Holiday dates | `cta.calendar.cta_holidays(year) -> dict[datetime.date, str]`, changed (ADR-019; Method 1) | date → holiday name, `"<holiday> (observed)"` for a moved date | one per date in `year` on which CTA runs a holiday's Sunday schedule |
 | Retired-pid cut | `cta.calendar.RETIRED_PID_FREE_FROM = {"65": "2026-07-01", "66": "2025-07-01"}` (route 8: none) | route → first service date from which no run is known missing under a retired pid | one per route |
 | QA baseline case | `cta.qa_baseline.FIXTURE_CASES["waits_2025_12_02_routes8_65_66"]`: the fixture's view as in `test_waits_fixture_2025_12_02`, through `one_source_per_day`, `headways(view, pattern_stops)` with the pattern table of `tests/fixtures/getpatterns/` and default keywords, and `wait_cells(start=end="2025-12-02", hours=None)`; the wait QA of its three stages, key = route | `BASELINE_COLUMNS` | — |
-| Docs | `cta/__init__.py`: a `waits` line, and the `calendar` line names the three additions; CLAUDE.md "Layout": `cta/waits.py` in the import-surface list | — | — |
+| Docs | `cta/__init__.py`: a `waits` line, and the `calendar` line names the three additions and the observed holiday dates, as the `cta_holidays` docstring does; CLAUDE.md "Layout": `cta/waits.py` in the import-surface list | — | — |
 
 ## Method
 
@@ -44,9 +45,14 @@ to 7, measured in `docs/2026-12-01-route-65-wait-uncertainty.md`); `notebooks/ro
 Use pandas inside and at the boundary: a call covers one route and a few months (route 65, 2026-04-27 to 2026-07-27, is
 840,744 arrivals), and the caller splits anything larger (`specs/wait-time-real-data.md`).
 
-1. **Day type.** Add `DAY_TYPES`, `day_type(dates)` and `RETIRED_PID_FREE_FROM` (Thresholds) to `cta/calendar.py`.
-   `day_type` maps a date to `holiday` when `cta_holidays` of its year holds it, else to its weekday, `Mon` to `Sun`, and
-   keeps the input's index. An observed weekday of a weekend holiday keeps its weekday (ADR-017 points 1 and 2).
+1. **Day type.** Add `DAY_TYPES`, `day_type(dates)` and `RETIRED_PID_FREE_FROM` (Thresholds) to `cta/calendar.py`, and
+   change `cta_holidays(year)` to return the dates CTA runs a holiday's Sunday schedule (ADR-019; Thresholds): each of the six
+   holidays on its own date when it falls Monday to Friday, on the Friday before when it falls on a Saturday and on the
+   Monday after when it falls on a Sunday, a moved date named `"<holiday> (observed)"`; the dates falling in `year`, so
+   `cta_holidays(2027)` holds 2027-12-31 for New Year's Day 2028. `day_type` maps a date to `holiday` when `cta_holidays` of
+   its year holds it, else to its weekday, `Mon` to `Sun`, and keeps the input's index; a weekend holiday's own date keeps
+   its weekday (ADR-017 point 1; ADR-019 point 2). `calendar_flag` reads the same list, so it flags the observed dates in
+   place of the weekend ones (playbook "Holidays and archive outages are flags, not drops").
 2. **Inputs.** `headways` raises `ValueError` when a `pattern_id` of the view is not in `pattern_stops`, or when a STOP_KEY
    column, `service_date`, `arrival_time` or `source` holds a null; `wait_cells` raises it when a STOP_KEY column, `source`,
    `prev_arrival_time`, `arrival_time` or `headway_s` of its input holds a null. Both return the stated columns and dtypes
@@ -113,6 +119,7 @@ Use pandas inside and at the boundary: a call covers one route and a few months 
 | Name | Value | Evidence | Sensitivity if changed |
 |---|---|---|---|
 | `RETIRED_PID_FREE_FROM` (`cta/calendar.py`) | `{"65": "2026-07-01", "66": "2025-07-01"}`; route 8 whole history | first month whose rows under retired pids are under 0.5% of the route's (route 8 0.16% to 0.44% while present; 66 0.97% in 2025-06, none from 2025-07; 65 1.55% in 2026-06, none from 2026-07). Runs under retired pids are missing from the view, and a missing run merges two headways (playbook "`rt_to_pid.csv` is stale and incomplete"): a missing share p raises an evenly spaced mean wait by about 2p, so 0.5% is about 1%, under 0.1 minute at the reference stops of routes 8 and 66. Every date lies in the Mansueto history, so only Mansueto rows leave by it (owner, 2026-11-30). Necessary, not sufficient: pid 29292 has no Mansueto parquet, so its runs cannot show in the share, and route 65's completeness from 2026-07-01 stays unverified until the Later item "Route 65's recurring weekday gaps" | at 1% route 66 gains 2025-06 (0.97%, too close to call); route 65 has no earlier month under 1.5% |
+| Holiday dates (`cta_holidays`) | a weekend holiday on its observed weekday: Saturday to the Friday before, Sunday to the Monday after; the weekend date keeps its weekday | CTA's schedules page: Sunday schedules on the six holidays "(and/or on their dates of observance)"; its release of 2026-07-02: a Sunday/Holiday schedule on Friday 7/3 and regular service on Saturday 7/4. Measured on Mansueto rows per day (`docs/2026-12-07-cta-holiday-observance.md`): 2026-07-03 at Sunday level and 2026-07-04 at Saturday level on routes 8, 65 and 66; the Mondays 2022-12-26 and 2023-01-02 at Sunday level in the morning on routes 8 and 65 (route 66 does not decide). Owner, 2026-12-07 (ADR-019). The Saturday rule rests on one holiday: a Saturday Christmas or New Year's Day is unmeasured (next 2027-12-24 and 25, 2027-12-31 and 2028-01-01) | flagging the weekend date as well puts a Saturday-service day in `holiday` (2026-07-04); flagging only the weekend date, as before ADR-019, puts a Sunday-service day in `Fri` (2026-07-03) and two in `Mon` |
 | `ARCHIVE_HELD_BACK` (`cta/waits.py`) | `True` | Two known faults of archive days, until the items that fix them land. 2026-10-11 (the Chicago Marathon): 56.6% of route 8's raw fixes, 48.0% of route 65's and 32.6% of route 66's under temporary pids from about 07:20 to 18:55; 327 runs against 521 to 570 on other Sundays; `calendar_flag` empty (`docs/2026-11-15-routes-8-65-66-run-level-qa.md`; playbook "A pid list built from a few sampled days misses event days and occasional patterns"; TODO.md Later, "Event days"). The 180 s cap's arrival holes merge headways: on 2026-10-29, random-arrival waits rise at 118 of 1,296 stops, up to +31% (`docs/2026-12-03-archive-bracket-cap-arrival-holes.md`; playbook "Archive arrivals go missing where fix pairs are over 180 s apart…"; TODO.md Foundation). The raw CSVs are not held back: they have the same kind of hole at their 660 s cap (85 of 21,834 pairs on the 2026-10-22 raw fixture day, 0.39%, against 355 of 116,432, 0.30%, over the archive's 180 s on its 2026-10-29 fixture day), unmeasured as arrivals, but they are the only source for 2026-08-13 to 2026-09-27, so their cells are labelled `mansueto_raw` and carry the caveat (`specs/wait-time-real-data.md`). Moot until the archive half of the view lands | set False when both the Later item "Event days" and the Foundation item on the 180 s cap land (Rule 2: spec and QA table). If that item keeps the cap and drops headways across holes, its reason lands in this spec and `run_id` returns to `WAIT_INPUT_COLUMNS` |
 | `last_stop_arrival` | an arrival at its pattern's largest `stop_rank` | owner, 2026-12-05: a bus ending its trip there takes no rider onward, so it is not the next bus for a rider at that stop. On the 2025-12-02 fixture: 636 arrivals of routes 8 and 66; it empties five stop keys that are only ever a pattern's end (363 keys become 358), and at the four stops where a short pattern ends mid-route and other patterns still call it raises the daytime (06:00 to 19:59) mean wait by 0.1 to 1.6 minutes (route 8 south at `14863`: 8.75 to 10.36) | keeping them understates the wait where a short pattern ends mid-route |
 | `spans_known_gap` | any overlap with an archive `known_gaps` window, outage or reduced polling alike | a missed poll can hide an arrival whatever the v2 manifest spec decides for pairs (playbook "Archive known gaps include reduced-polling windows, not only outages": 24.6 h on 2026-11-04 and 11-05). None while the hold is on | keeping reduced-polling pairs keeps headways that may hide an arrival |
@@ -124,7 +131,8 @@ Use pandas inside and at the boundary: a call covers one route and a few months 
 | `WAIT_OVER_MINUTES` | (10, 15) | the first results' "riders waiting over 15 min" and its 10-minute companion; the column names follow the values | report only |
 
 New exclusions: `run_list_incomplete`, `archive_held_back`, `last_stop_arrival`, `spans_known_gap` (at this stage),
-`source_change`, `service_break`; and the QA reason `no_rider_time` (Rule 2: this spec and its QA tables).
+`source_change`, `service_break`; and the QA reason `no_rider_time` (Rule 2: this spec and its QA tables). Changed:
+the holiday list (`cta_holidays`, ADR-019); no fixture day is a holiday or an observed date, so no QA table moves.
 
 ## Fixtures
 
@@ -145,6 +153,11 @@ that item's spec re-pins them.
 `tests/test_waits.py`, except `test_day_types` (`tests/test_calendar.py`). Times are Chicago wall-clock unless marked Z,
 stored tz-aware UTC; quantiles ± 1 s, other seconds ± 0.01 s unless a case says otherwise.
 
+Changed assertions (ADR-019, a behaviour change, Rule 7): in `tests/test_calendar.py`, `test_cta_holidays_2026` asserts
+2026-07-03 `"Independence Day (observed)"` in place of 2026-07-04 `"Independence Day"`, and
+`test_calendar_flag_coverage_gap` passes 2026-07-03 in place of 2026-07-04 and expects
+`holiday:Independence Day (observed)`. No other test moves.
+
 Hand-built defaults (a case names only what differs):
 
 - View rows, `WAIT_INPUT_COLUMNS`: route `8` (no `RETIRED_PID_FREE_FROM` cut), direction `Northbound`, stop `S1`, source
@@ -160,13 +173,19 @@ Hand-built defaults (a case names only what differs):
 - `KG`, a hand-built index in the shape of `tests/test_calendar.py`'s: `{"known_gaps": [{"start": "2026-10-29T07:15-05:00",
   "end": "2026-10-29T07:30-05:00", "feeds": ["bus"], "note": "test"}]}`.
 
-- [ ] `test_day_types` (hand-built; `cta.calendar.day_type`):
+- [ ] `test_day_types` (hand-built; `cta.calendar.day_type` and `cta.calendar.cta_holidays`):
   - ISO strings 2025-12-01, 12-02, 12-03, 12-04, 12-06 and 12-07 → `Mon`, `Tue`, `Wed`, `Thu`, `Sat`, `Sun`.
     *Pins:* Method 1.
-  - 2025-12-25 (a Thursday) and 2026-07-04 (a Saturday) → `holiday`. *Pins:* Method 1; ADR-017 point 2. *Catches:* taking
-    the weekday before looking in `cta_holidays`.
-  - 2026-07-03, the observed Friday of Independence Day → `Fri`. *Pins:* ADR-017 point 2. *Catches:* treating observed
-    weekdays as holidays.
+  - 2025-12-25 (a Thursday) → `holiday`. *Pins:* Method 1; ADR-017 point 2. *Catches:* taking the weekday before looking in
+    `cta_holidays`.
+  - 2026-07-03, the Friday before Independence Day on a Saturday, and 2022-12-26 and 2023-01-02, the Mondays after
+    Christmas and New Year's Day on a Sunday → `holiday`; the holidays' own dates 2026-07-04, 2022-12-25 and 2023-01-01 →
+    `Sat`, `Sun`, `Sun`. *Pins:* Method 1; ADR-019 points 1 and 2. *Catches:* flagging a weekend holiday's own date (the
+    list before ADR-019), or flagging both dates.
+  - `cta_holidays(2026)` → six dates, 2026-07-03 `"Independence Day (observed)"` among them and no 2026-07-04;
+    `cta_holidays(2027)` → seven, among them 2027-07-05 `"Independence Day (observed)"`, 2027-12-24 `"Christmas Day
+    (observed)"` and 2027-12-31 `"New Year's Day (observed)"`; `cta_holidays(2028)` → five, without 2028-01-01. *Pins:*
+    Method 1; ADR-019 point 3. *Catches:* filing 2027-12-31 under 2028, where `day_type` of a 2027 date never looks.
   - the dates above as `datetime.date` values in a Series indexed 10, 11, … → the same values, and the input's index.
     *Pins:* Method 1.
   - `DAY_TYPES` → `("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")`. *Pins:* Method 1; Outputs.
@@ -342,8 +361,8 @@ Hand-built defaults (a case names only what differs):
 - Intervals on percentiles or shares; intervals that cover bias (missing runs, pid 29292, the long gaps); any size gate.
 - A stored stop-level table (ADR-011 point 4, the Phase 2 serving decision); figures (Phase 2 frontend); rider text
   (ADR-002).
-- Any change to `cta.views` or an adapter, or to `cta.calendar` beyond `DAY_TYPES`, `day_type` and `RETIRED_PID_FREE_FROM`;
-  writing to `data/` from tests (Rule 4).
+- Any change to `cta.views` or an adapter, or to `cta.calendar` beyond `DAY_TYPES`, `day_type`, `RETIRED_PID_FREE_FROM`
+  and the observed dates in `cta_holidays` (ADR-019); writing to `data/` from tests (Rule 4).
 
 ## Open questions
 
@@ -354,4 +373,5 @@ behind `RETIRED_PID_FREE_FROM` stands, recorded here, not as an ADR. On 2026-12-
 way to `n_days` and an interval (ADR-018, amending ADR-017 point 5); the script and real-data report are their own spec. On
 2026-12-05, after main's PR #39: arrivals at a pattern's last stop leave; Mansueto's midnight duplicates are removed in the
 adapter, not here. On 2026-12-06: the additions to `cta/calendar.py` and `cta/qa_baseline.py` stay in this spec, not in a spec
-of their own.
+of their own. On 2026-12-07: dates of observance are `holiday` and a weekend holiday's own date keeps its weekday (ADR-019,
+amending ADR-017 point 2), and `cta_holidays` changes in this spec.
