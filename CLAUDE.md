@@ -15,7 +15,7 @@ served to riders as a static web app (Phase 2) with scheduled refresh (Phase 3).
 |---|---|---|
 | Mansueto StopWatch parquet (`trips_<PID>_full.parquet`) | Imputed stop arrivals from ~5 min pings, history from ~2022 to **2026-07-28**, frozen since (ADR-007; re-measure before assuming otherwise) | Long history, drift over time, labelled as Mansueto's imputation; no overlap with the archive (the raw CSVs below do) |
 | Transit Alerts position archive (`data.chicagotransitalerts.app/positions/`) | Raw Bus Tracker positions, ~60 s fixes (30 s from 2026-11-01), history from 2026-09-28, nightly | Everything from Oct 2026 on, stop-level imputation, incidents. The primary live source |
-| Mansueto raw day CSVs (`full_day_data/YYYY-MM-DD.csv`, same bucket) | Raw Bus Tracker positions, ~300 s pings, minute timestamps, no manifest; 2026-08-13 to 2026-10-27 with gaps, stalled since (ADR-009, `docs/2026-11-06-mansueto-raw-positions.md`) | The 2026-08-13 to 2026-09-27 hole, the 25-day overlap cross-check, method comparison against the parquet; read through our imputation, never for freshness |
+| Mansueto raw day CSVs (`full_day_data/YYYY-MM-DD.csv`, same bucket) | Raw Bus Tracker positions, ~300 s pings, minute timestamps, no manifest; declared coverage 2026-08-13 to 2026-10-27 with gaps, stalled since (ADR-009, `cta/calendar.py`, `docs/2026-11-06-mansueto-raw-positions.md`); older files back to 2022-05-19 exist outside it (`docs/2026-11-10-mansueto-raw-day-profile.md`) | The 2026-08-13 to 2026-09-27 hole, the 25-day overlap cross-check, method comparison against the parquet; read through our imputation, never for freshness |
 | CTA Bus Tracker API `getpatterns` | Stop list per pattern with `pdist` (feet along pattern) | Stop pdist for imputation, direction labels. Cached on disk; 10k calls/day cap |
 | GTFS | Schedules; past versions via Transit.land (ADR-013) | Dated pattern stop tables: stop distances, pid as `shape_id % 100,000`. Not excess wait or on-time: those are left to Transit Almanac (ADR-016) |
 
@@ -27,7 +27,7 @@ CSVs, then Mansueto parquet, by declared coverage), and a stop belongs to a patt
 
 Source gotchas (the Cloudflare 403 on the archive, Mansueto wall-clock times, the stale `rt_to_pid.csv`,
 the getpatterns budget) and patterns to copy live in `docs/playbook.md`, found by tag:
-`grep -n 'Tags:.*source:<x>' docs/playbook.md`. Read the matching entries before touching a source.
+`grep -n 'Tags:.*source:<x>' docs/playbook.md`. Read the matching entries before touching a source (Rule 6).
 
 ## Layout
 
@@ -42,13 +42,11 @@ docs/           dated measurement notes plus docs/playbook.md (tag vocabulary, n
                 docs/vault-inbox/ stages the owner's vault notes until `/finding` migrates them (never cite it)
 ```
 
-`cta/` is the only import surface (ADR-005): one module per data source, the views, the calendar, the
-shared QA helper (`cta/qa.py`), the fixture QA baseline (`cta/qa_baseline.py`, a development tool that reads `tests/fixtures/`),
-the dated stop windows (`cta/stop_validity.py`), the distance helpers (`cta/geo.py`),
-the wait-time distributions (`cta/waits.py`) and the migrated helpers; each module's docstring says what it holds. It imports from the repo root without
-installing (`tests/conftest.py`, scripts and notebook import cells put the root on `sys.path`) or via
-`pip install -e .`. The JSON snapshots the helpers read (`dlsd_boundaries_snapshot.json`,
-`michigan_ave_*.json`) stay under `notebooks/`. Do not add importable code under `notebooks/`.
+`cta/` is the only import surface (ADR-005): one module per data source plus the shared layers (views,
+calendar, QA, helpers). The docstring of `cta/__init__.py` lists every module, and each module's docstring
+says what it holds. It imports from the repo root without installing (`tests/conftest.py`, scripts and
+notebook import cells put the root on `sys.path`) or via `pip install -e .`. The JSON snapshots `cta/`
+reads stay under `notebooks/`. Do not add importable code under `notebooks/`.
 
 ## Conventions
 
@@ -86,25 +84,23 @@ A `git commit` that is blocked hit `.claude/hooks/precommit.sh` (pytest, rules 4
    under 1 MB per file (5 MB with a reason in the spec), 20 MB for `tests/fixtures/` in total.
 4. Do not write to `data/` from tests. Do not commit anything under `data/`.
 5. Secrets come from `.env` (gitignored). Never print `CTA_API_KEY`.
-6. Mansueto `speed_mph` is a ping-interval speed, not stop-to-stop. Do not compare it with imputed speeds.
+6. Before using a source, read its playbook gotchas (Data sources, above). Mansueto `speed_mph`, for one, is a
+   ping-interval speed, not stop-to-stop: never compare it with imputed speeds (playbook "Mansueto `speed_mph`
+   is a ping-interval speed").
 7. A refactor leaves every QA table and the run-level view identical on the committed fixtures and edits no
    test assertion. If a number moves, it is a behaviour change and needs a spec.
 
 ## Working from specs
 
-Non-trivial work starts as `specs/<slug>.md` (template: `specs/TEMPLATE.md`). The spec states the
-question, inputs, outputs with schemas, thresholds, acceptance tests and what is out of scope.
-An agent implementing a spec:
-
-1. Reads the spec and this file. Asks only if the spec is contradictory; otherwise states
-   assumptions at the top of its summary.
-2. Writes tests from the acceptance section first, then code, then runs `pytest`.
-3. Updates TODO.md (move the item to Done with the date) and, if a decision was made, DECISIONS.md.
-4. Reports: what changed, QA table, anything the spec got wrong.
+Non-trivial work starts as `specs/<slug>.md` (template: `specs/TEMPLATE.md`): the question, inputs,
+outputs with schemas, thresholds, acceptance tests and what is out of scope. `/spec` writes and reviews
+specs, and only the owner marks one `ready`. `/implement` builds only a `ready` spec; its skill file
+(`.claude/skills/implement/SKILL.md`) is the process: gate, tests first, QA table, TODO.md and
+DECISIONS.md updates, report.
 
 Every active TODO.md item ends with a spec marker: `Spec: specs/<slug>.md (draft|ready|done)`,
 `Spec: to write`, or `No spec: <reason>` (exploratory, applies existing code, documentation, ADR).
-`/todo` owns that file's shape; `/implement` only starts from a `ready` spec.
+`/todo` owns that file's shape.
 
 Exploratory analysis (figuring out what the data looks like) does not need a spec. It needs a
 notebook with a markdown "Findings" cell at the end, and any durable finding recorded with `/finding`

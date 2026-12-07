@@ -20,7 +20,7 @@ One paragraph. What rider- or analysis-facing question does this answer? Why now
 |---|---|---|---|
 | e.g. run-level view | `cta.views.run_level(...)` → DataFrame | ADR-003 columns | one row per (run, stop) |
 | e.g. QA table | second value `cta.<module>.<function>` returns | `["route"] + cta.qa.QA_COLUMNS` | per stage, one row per route of the input and reason; a route none of whose rows reach a stage gets one row, 0 in, 0 out (or: only routes that reach it); ordered by stage, then route |
-| Docs | `cta/__init__.py`, CLAUDE.md "Layout", and each line that calls this work still to come (`grep -rn 'specs/<slug>.md'`), by file and heading | — | — |
+| Docs | `cta/__init__.py` (its module list, for a new module), and each line that calls this work still to come (`grep -rn 'specs/<slug>.md'`), by file and heading | — | — |
 
 ## Method
 

@@ -6,6 +6,8 @@ Modules, one per data source plus the shared layers:
   cache it alone owns, reader included (specs/split-cta-api.md).
 - ``mansueto``: StopWatch CloudFront URL helpers, parquet reader, cleaning stages with QA, footer
   ``data_edge`` probe, ``fetch_parquet`` (specs/mansueto-adapter.md).
+- ``mansueto_raw``: Mansueto raw day CSVs: verified fetch, read, clean fixes, fix pairs and QA, run through
+  the archive's pair and imputation stages (specs/mansueto-raw-adapter.md, ADR-009).
 - ``archive``: Transit Alerts position archive ingest, cleaning, fix pairs, stop-arrival imputation
   (specs/archive-adapter.md).
 - ``calendar``: holidays, archive outages, declared source coverage and Mansueto freshness in one
