@@ -10,6 +10,141 @@ Statuses:
 
 ---
 
+## ADR-019: A holiday is the date CTA runs the holiday schedule, so a weekend holiday counts on its observed weekday
+Date: 2026-12-07
+Status: Accepted (amends ADR-017; does not supersede it)
+
+### Context
+
+ADR-017 point 2 made `holiday` the dates `cta.calendar.cta_holidays` returns, each holiday's own date, and kept the observed
+weekday of a weekend holiday as its weekday (2026-07-03 as `Fri`). The playbook gotcha "Holidays and archive outages are flags,
+not drops" left open whether CTA runs its Sunday schedule on that weekday. CTA's schedules page says Sunday schedules apply on
+the six holidays "(and/or on their dates of observance)", and its release of 2026-07-02 planned a "Sunday/Holiday schedule" on
+Friday 7/3 and "regularly scheduled service on Sat. 7/4 and Sun. 7/5". Measured on Mansueto rows per day
+(`docs/2026-12-07-cta-holiday-observance.md`): 2026-07-03 ran at Sunday level on routes 8, 65 and 66, and 2026-07-04 at
+Saturday level; the Mondays after the Sunday holidays 2022-12-25 and 2023-01-01 ran Sunday-level mornings on routes 8 and 65.
+ADR-017 separates holidays from weekdays because CTA runs a Sunday schedule on them, so by its own premise 2026-07-03 is a
+holiday and 2026-07-04 a Saturday. The owner decided on 2026-12-07 that dates of observance count as `holiday`.
+
+### Decision
+
+1. `holiday` is a date on which CTA runs one of the six holidays' Sunday schedule: the holiday's own date when it falls Monday
+   to Friday, the Friday before when it falls on a Saturday, the Monday after when it falls on a Sunday. This replaces
+   ADR-017 point 2's second sentence; its first stands (`holiday` takes precedence over the weekday).
+2. A weekend holiday's own date keeps its weekday: a Saturday holiday is `Sat` (one measured case, Independence Day 2026), a
+   Sunday holiday `Sun`.
+3. `cta.calendar.cta_holidays(year)` returns these dates, the ones falling in `year`, so `cta_holidays(2027)` holds
+   2027-12-31, the observed date of New Year's Day 2028. A moved date is named for its holiday with " (observed)"
+   ("Independence Day (observed)"). `calendar_flag` and `day_type` both read it, and the list stays in `cta/calendar.py`
+   only. It lands with `specs/wait-time-distribution.md` Method 1 (Rule 2), which states the test assertions that change.
+
+### Consequences
+
+The Mansueto history keeps 25 holiday service dates: 2022-12-26, 2023-01-02 and 2026-07-03 replace 2022-12-25, 2023-01-01 and
+2026-07-04. Anything that filters on `calendar_flag`, the day slices included, picks up the observed dates when the change
+lands; until then the flag marks the weekend date. `docs/2026-12-01-route-65-wait-uncertainty.md`'s `Fri`, `Sat` and
+`holiday` rows each hold one day the new rule moves; they are not recomputed. The Saturday rule rests on one holiday: CTA's
+"and/or" leaves room for a Saturday Christmas or New Year's Day to run Sunday service on both days. The next cases are
+2027-12-24 and 25 and 2027-12-31 and 2028-01-01, on the archive; a run count per service date in the run-level view checks
+them. Fallback: if both days ran Sunday service, a new ADR flags both for that holiday, and `cta_holidays` and its tests
+follow.
+
+---
+
+## ADR-018: A distribution cell carries its day count and an interval, not a size gate
+Date: 2026-12-01
+Status: Accepted (amends ADR-017; does not supersede it)
+
+### Context
+
+ADR-017 point 5 kept the wait spec's per-cell gate (`MIN_HEADWAYS_PER_CELL`, 30 headways) as a flag. With cells by day of the
+week, and route 65 starting at 2026-07-01 (`RETIRED_PID_FREE_FROM`), a route 65 cell from the Mansueto history holds 3 or 4
+service days, and almost none reaches 30 headways. The owner asked to quantify the uncertainty instead of hiding it. The
+measurement (`docs/2026-12-01-route-65-wait-uncertainty.md`, `notebooks/route_65_wait_uncertainty.ipynb`) found three
+things. First, the service day is the unit: one day's headways share its
+traffic and bunching, so a count of headways overstates what a cell knows. Second, a t-interval on the cell's mean, built
+from the spread of its per-day values, contains the value from 15 days in 90% of draws at 3 or 4 days, 93% at 6 and 96% at 8.
+Third, a rule that keeps only narrow intervals selects lucky cells: among draws a 25% width rule keeps, coverage is 70% at 3
+days and 79% at 4. A count of days has no such selection. The owner chose on 2026-12-01 to drop the gate and carry the interval.
+
+### Decision
+
+1. Every wait and travel-time cell carries `n_days`, the service days with data in it, and an interval on its central
+   statistic computed with the service day as the unit. For waits: a t-interval at `WAIT_INTERVAL_LEVEL` (0.95) on the
+   rider-weighted mean wait, its lower bound not below 0, none when `n_days` is 1 (`specs/wait-time-distribution.md` Method 7).
+   The travel-time spec defines its interval on the same unit.
+2. No cell is dropped or flagged for its size, whether by a count of headways or runs or by the width of its interval. This
+   replaces ADR-017 point 5.
+3. Where a comparison needs a minimum sample, it is a named count of days with its evidence, used by that comparison only:
+   `MIN_DAYS_FOR_COMPARISON` (8) for the Mon to Thu likeness check (`specs/wait-time-real-data.md`).
+4. The interval covers the sampling of days only, not runs missing from the view or gaps that may be artefacts. Notes and
+   displays say so, and state its measured coverage at few days (about 90% at 3 or 4 days over 06:00 to 19:59, 84% at the
+   service edges, `docs/2026-12-05-route-65-interval-edge-hours.md`).
+
+### Consequences
+
+Route 65's waits can be shown from July 2026 alone, each cell with an honest width, instead of being hidden. Every display of a
+cell needs room for its interval and day count, which the Phase 2 frontend item inherits; the rule for greying out or hiding
+cells is a Phase 2 display choice, made with these numbers in hand. Percentiles and shares carry `n_days` but no interval. The
+wait real-data spec repeats the coverage check on routes 8 and 66, where days are plenty. Fallback: if that check finds coverage
+well below the level at the day counts the app will show, a new ADR changes the interval (a variance borrowed across cells, or
+a bootstrap over days), not the gate.
+
+---
+
+## ADR-017: Wait and travel-time distributions are grouped by day of the week plus holiday
+Date: 2026-11-30
+Status: Accepted
+
+### Context
+
+Every distribution the app serves is a cell of a day grouping and an hour, and the wait-time spec
+(`specs/wait-time-distribution.md`) and the travel-time item (TODO.md, Phase 1 Next) both need one. The repo has
+pooled Monday to Thursday until now. The DLSD and Michigan Ave slices (`cta.dlsd_run_quality.day_slice_mask`,
+`cta.michigan_ave_segment.michigan_day_slice_mask`: weekday = Mon to Thu, Friday, weekend) and the first results
+(`docs/2026-11-20-routes-8-65-66-first-results.md`) did, and the wait spec's first draft did too. That pooling was a
+convention, never measured: nothing shows that Monday to Thursday are alike, or that Friday is not. The owner suspects Mon to
+Thu are closer to each other than to Friday and the weekend, but chose on 2026-11-30 to measure it rather than assume it.
+The cost of not pooling is sample size. A single weekday holds about a quarter of a Mon to Thu pool. In a three-month
+window the EDA's single-day Friday cells clear 30 runs at the busiest stop of each direction for 17 to 23 hours of the
+day, against 21 to 24 for Mon to Thu, and the smallest daytime cell is 22 runs (route 65 west;
+`docs/2026-11-13-routes-8-65-66-eda.md`). CTA runs Sunday schedules on six holidays (`cta.calendar.cta_holidays`;
+playbook gotcha "Holidays and archive outages are flags, not drops"), so a holiday is not the weekday it falls on.
+
+### Decision
+
+1. Wait-time and travel-time distributions are computed in cells by **day type**, one of `Mon`, `Tue`, `Wed`, `Thu`,
+   `Fri`, `Sat`, `Sun`, `holiday` (`cta.calendar.DAY_TYPES`, `specs/wait-time-distribution.md`; the travel-time spec reuses it).
+2. `holiday` is a date `cta.calendar.cta_holidays` returns, and it takes precedence over the weekday. Observed weekdays of a
+   weekend holiday are not flagged and keep their weekday (playbook, same gotcha: 2026-07-03 counts as `Fri`).
+3. A cell's day is the America/Chicago calendar date of the moment the distribution describes, not the run's
+   `service_date`. For a wait that is the rider's arrival at the stop, so Saturday 00:30 is `Sat`
+   (`specs/wait-time-distribution.md` Method 6). The travel-time spec applies the same rule to the bus's arrival at the start
+   stop, or says why not.
+4. No days are pooled in stored or published cells until a measurement shows the pooled days alike. The first such
+   measurement is `specs/wait-time-real-data.md` Method 6 (e): per stop key and hour, the difference in mean wait between two weekdays
+   against the noise floor of one weekday's odd against even weeks. A pool, if adopted, is a new ADR that amends this one.
+5. The per-cell gate (`MIN_HEADWAYS_PER_CELL`, 30 in the wait spec) stays a flag, not a filter. A quiet stop's day cells
+   get a longer window, not a pooled day.
+
+Out of scope: the DLSD and Michigan Ave side quests keep their slices, and the time-series item keeps the Mon to Thu
+medians its acceptance check reproduces from the EDA.
+
+### Consequences
+
+Eight day types instead of the five the wait spec first drafted (`Mon-Thu`, `Fri`, `Sat`, `Sun`, `holiday`), so the Phase 2
+decision on serving waits (precomputed stop × hour × day type, or on demand; TODO.md Phase 2) counts eight. Each weekday
+cell has about a quarter of the old Mon to Thu sample, so more cells fall below the gate in a three-month window and quiet
+stops need longer ones. Holiday cells, six days a year, rarely clear it outside long windows (the Mansueto history holds 25
+holiday service dates, `docs/2026-11-15-routes-8-65-66-run-level-qa.md`). Comparisons with the Mon to Thu first results
+pool day cells in the report. For waits, mean and even-spacing waits and histogram shares are additive in rider time, so the
+pool is exact; quantiles are not, and are recomputed from the pooled histogram or headways. A day-of-week difference, such as
+Monday mornings, becomes visible instead of averaged away. Because the day comes from the calendar date, not the service
+date, late-evening Mansueto run dating (TODO.md Later) does not move a wait cell. Fallback: if the measurement shows Mon to
+Thu alike, a new ADR pools them and the specs follow; the day cells stay computable, since the pool is built from them.
+
+---
+
 ## ADR-016: Stay rider-facing on our own pipeline; leave planner metrics to Transit Almanac and port its code piece by piece
 Date: 2026-12-05
 Status: Accepted
