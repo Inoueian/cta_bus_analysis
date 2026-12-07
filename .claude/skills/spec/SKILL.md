@@ -63,11 +63,10 @@ the ones that matter:
   files than the feature itself, or change the ADR-003 columns or the `cta/` import surface, it is its own
   spec (shape: `specs/split-cta-api.md`), and this one waits for it.
 - **Outputs** need a schema (column names and types) and a grain (one row per what). "A DataFrame" is not a schema.
-  `str` in a schema means the dtype `Series.astype(str)` gives under the installed pandas: `object` under pandas 2;
-  under pandas 3 its `str` dtype, a `StringDtype` that stores missing values as NaN, which is not `pd.StringDtype()`
-  (`string`, missing as `pd.NA`; playbook "pandas 3 turns None into NaN in a string column"). Tests compare with
-  `pd.Series(["x"]).astype(str).dtype`, as `tests/test_waits.py` does, never with a dtype written out. Write
-  `object` only for a column that must hold `None`.
+  `str` in a schema means pandas 3's `str` dtype (ADR-020), what `Series.astype(str)` gives: a `StringDtype` that
+  stores missing values as NaN, which is not `pd.StringDtype()` (`string`, missing as `pd.NA`; playbook "pandas 3
+  turns None into NaN in a string column"). Tests compare a string column's dtype with `"str"`. Write `object`
+  only for a column that must hold `None`.
 - **A QA table's grain names its keys at every stage**: either every key of the function's input gets a row at
   each stage (one with 0 in and 0 out when none of its rows reach it), or only the keys that reach that stage.
   Also give the row order. The `/qa` baseline pins whatever the code does, so leaving it open leaves it to the implementer.

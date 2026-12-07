@@ -326,8 +326,8 @@ Tags: `kind:gotcha source:mansueto stage:clean topic:thresholds`
 ### pandas 3 turns None into NaN in a string column
 Tags: `kind:gotcha stage:clean topic:identifiers`
 - Symptom: a test asserting `value is None` fails on a nullable string column (an ISO day such as `valid_from`), or a column built from records with `None` comes back as dtype `str` holding NaN.
-- Cause: `requirements.txt` asks only for `pandas>=2.2`, so a fresh container installs pandas 3 (3.0.5 on 2026-11-21), which infers its `str` dtype for string columns and stores `None` as NaN. Code written against pandas 2's object columns keeps working until it checks for `None` (seen while implementing `specs/stop-validity-measurement.md`).
-- Fix: build such columns as object explicitly (`cta.stop_validity._object_frame`: `pd.Series(values, dtype="object")`), and test with `pd.isna(v)` rather than `v is None`. Pinning pandas is not decided.
+- Cause: `requirements.txt` asked only for `pandas>=2.2` until ADR-020, so a fresh container installed pandas 3 (3.0.5 on 2026-11-21), which infers its `str` dtype for string columns and stores `None` as NaN. Code written against pandas 2's object columns keeps working until it checks for `None` (seen while implementing `specs/stop-validity-measurement.md`).
+- Fix: build such columns as object explicitly (`cta.stop_validity._object_frame`: `pd.Series(values, dtype="object")`), and test with `pd.isna(v)` rather than `v is None`. Since 2026-12-07 the requirements pin pandas 3 (`pandas>=3.0,<4`, ADR-020), so this is the only behaviour to expect.
 
 ### DuckDB 2 relations have no fetchone()
 Tags: `kind:gotcha stage:view`
