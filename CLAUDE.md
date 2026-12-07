@@ -52,8 +52,9 @@ installing (`tests/conftest.py`, scripts and notebook import cells put the root 
 
 ## Conventions
 
-- Python 3.11+. `pip install -r requirements.txt`. DuckDB for anything over ~1M rows; return pandas
-  DataFrames at function boundaries so notebooks stay pandas-native.
+- Python 3.11+ and pandas 3 (ADR-020; `str` in a spec schema is pandas 3's `str` dtype). `pip install -r
+  requirements.txt`. DuckDB for anything over ~1M rows; return pandas DataFrames at function boundaries so
+  notebooks stay pandas-native.
 - Identifiers (`route`, `pid`, `stpid`, `vehicle_id`) are strings everywhere. Timestamps are tz-aware
   UTC in storage, converted to `America/Chicago` only for bucketing and display.
 - Every threshold is a named module constant with a one-line comment giving the evidence

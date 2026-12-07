@@ -12,7 +12,7 @@ Statuses:
 
 ## ADR-020: pandas 3 only, pinned by major version
 Date: 2026-12-07
-Status: Proposed
+Status: Accepted
 
 ### Context
 
