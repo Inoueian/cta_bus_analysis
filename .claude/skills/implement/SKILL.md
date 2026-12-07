@@ -97,10 +97,13 @@ grep -n '^Status:' specs/<slug>.md                     # must read done after st
 Then:
 
 1. TODO.md: close the item as `/todo` describes (Done, today's date, spec path, QA numbers). Flip the spec's status to `done` and add the commit or PR reference.
-2. If an implementation choice is one future work must respect, record it with `/adr`.
-3. If a durable data finding came up, record it with `/finding` (a dated `docs/` note for a measurement,
+2. Update the lines that describe this work as still to come ("nothing in `cta/` does it yet", "until Method N
+   lands"): the spec's Docs row lists them; also run `grep -rn 'specs/<slug>.md' docs/ TODO.md README.md cta/ scripts/`
+   and fix any it missed, naming those in the report. Done entries and dated notes are history: leave them.
+3. If an implementation choice is one future work must respect, record it with `/adr`.
+4. If a durable data finding came up, record it with `/finding` (a dated `docs/` note for a measurement,
    a `docs/playbook.md` entry for a gotcha or pattern).
-4. Commit on the working branch with a message that names the spec. Do not open a PR unless asked. The
+5. Commit on the working branch with a message that names the spec. Do not open a PR unless asked. The
    commit hook in `.claude/settings.json` re-runs pytest and refuses staged `data/` or `.env` paths; a
    blocked commit is a failed check to fix, not something to work around.
 
@@ -110,4 +113,4 @@ If the report would list more than two "spec got wrong" items, or the suite cann
 every plan row was attempted, stop there: say the spec needs an owner pass or a stronger model before
 more work, and do not keep iterating.
 
-In this order, briefly: assumptions made; the preparatory refactor commit, if any, with its pytest summary line and the local-day comparison or why there was none; files changed, naming any file outside the spec's Outputs table and why; the plan table with each row's state; the Method steps, thresholds and exclusions no case pins, named as untested; the QA table; test results (counts, any xfail and why, any assertion changed after it was first written); anything the spec got wrong or left open. Lead with failures if there are any.
+In this order, briefly: assumptions made; the preparatory refactor commit, if any, with its pytest summary line and the local-day comparison or why there was none; files changed, naming any file outside the spec's Outputs table and why; the plan table with each row's state; the Method steps, thresholds and exclusions no case pins, named as untested; the QA table; the time measured at the scale the spec's Method states, if it states one; test results (counts, any xfail and why, any assertion changed after it was first written); anything the spec got wrong or left open. Lead with failures if there are any.
