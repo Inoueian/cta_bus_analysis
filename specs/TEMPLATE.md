@@ -1,7 +1,7 @@
 # Spec: <short title>
 
 Status: draft | ready | in progress | done
-Owner: <you>  ·  Date: YYYY-MM-DD  ·  TODO item: <section> — "<the item's deliverable clause, up to its first colon>" (no spec marker)
+Owner: <you>  ·  Date: YYYY-MM-DD  ·  TODO item: <section> — "<the item's name: its text up to the first ': ', ' — ' or '. ' outside brackets; never its spec marker>"
 Tags: `kind:spec source:<archive|mansueto|bustracker|gtfs> stage:<…> topic:<…>   (vocabulary: docs/playbook.md)`
 
 ## Question

@@ -11,8 +11,10 @@ Arguments: a TODO.md line, a sentence, or a path to an existing `specs/*.md` to 
 
 1. Read `CLAUDE.md`, `specs/TEMPLATE.md`, the TODO.md item this spec serves, and the most recent `done`
    spec of the same kind (an adapter spec for an adapter, a view spec for a view). In the header, quote only the
-   item's deliverable clause (its text up to the first colon) and name its TODO.md section; never quote the
-   whole item or its spec marker, which go stale as the item is reworded and the status changes.
+   item's name and its TODO.md section. The name is the item's text up to the first `: `, ` — ` or `. ` outside
+   brackets ("Travel-time distribution", "Event days"), the phrase the repo already cites items by
+   (`TODO.md Foundation, "Local mirror of the archive's bus day files"`). Never quote the whole item or its spec
+   marker, which go stale as the item is reworded and the status changes.
    Find the spec of the same kind by tag, not by guessing: `grep -ln 'Tags:.*stage:view' specs/*.md`
    (vocabulary in `docs/playbook.md`).
 2. Read the ADRs the item touches (DECISIONS.md). A spec never contradicts an Accepted ADR; if it must, it says so under Open questions and proposes a new ADR.
@@ -34,10 +36,10 @@ Arguments: a TODO.md line, a sentence, or a path to an existing `specs/*.md` to 
 5. Find the lines that will go stale when the spec lands:
 
    ```
-   grep -rn 'specs/<slug>.md\|<TODO item name>' docs/ TODO.md README.md cta/ scripts/
+   grep -rnF -e 'specs/<slug>.md' -e '<TODO item name>' docs/ TODO.md README.md cta/ scripts/
    ```
 
-   Every line that describes this work as still to come ("nothing in `cta/` does it yet", "until Method N
+   The item name is the one step 1 quotes; `-F` because names hold `(`, `[` and `.`. Every line that describes this work as still to come ("nothing in `cta/` does it yet", "until Method N
    lands") goes in the Outputs table's Docs row, by file and heading, so `/implement` updates it.
 
 ## Writing
@@ -61,9 +63,11 @@ the ones that matter:
   files than the feature itself, or change the ADR-003 columns or the `cta/` import surface, it is its own
   spec (shape: `specs/split-cta-api.md`), and this one waits for it.
 - **Outputs** need a schema (column names and types) and a grain (one row per what). "A DataFrame" is not a schema.
-  `str` in a schema means the dtype `Series.astype(str)` gives under the installed pandas (`StringDtype` under
-  pandas 3, `object` under 2; playbook "pandas 3 turns None into NaN in a string column"); write `object` only for
-  a column that must hold `None`.
+  `str` in a schema means the dtype `Series.astype(str)` gives under the installed pandas: `object` under pandas 2;
+  under pandas 3 its `str` dtype, a `StringDtype` that stores missing values as NaN, which is not `pd.StringDtype()`
+  (`string`, missing as `pd.NA`; playbook "pandas 3 turns None into NaN in a string column"). Tests compare with
+  `pd.Series(["x"]).astype(str).dtype`, as `tests/test_waits.py` does, never with a dtype written out. Write
+  `object` only for a column that must hold `None`.
 - **A QA table's grain names its keys at every stage**: either every key of the function's input gets a row at
   each stage (one with 0 in and 0 out when none of its rows reach it), or only the keys that reach that stage.
   Also give the row order. The `/qa` baseline pins whatever the code does, so leaving it open leaves it to the implementer.
@@ -115,7 +119,7 @@ Return a checklist, each line pass or gap with the fix:
 - [ ] Method names prior art to copy, by file and function, or says why none fits.
 - [ ] Each Method step opens with the instruction; evidence sits in Thresholds or a cited note, not inline.
 - [ ] A preparatory refactor, if any, names its files and functions and is smaller than the feature; otherwise the line is gone.
-- [ ] The header quotes the TODO item's deliverable clause only, with no spec marker.
+- [ ] The header quotes the TODO item's name (Before writing, step 1) and section only, with no spec marker.
 - [ ] Every output has schema and grain (`str` as Writing defines it); identifiers are strings; timestamps tz-aware UTC.
 - [ ] Each QA table says which keys get a row at every stage, and in what order.
 - [ ] The Docs row lists every line that describes this work as still to come (Before writing, step 5).
