@@ -47,9 +47,9 @@ Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook an
    end=end + 1 day, columns=WAIT_INPUT_COLUMNS, index=index)`, `index` being the JSON file `--index` names (none when absent).
    The padding makes a late-evening run filed under `end` + 1 and a post-midnight one filed under `start` − 1 neighbours of
    the window's arrivals (playbook gotchas on Mansueto's next-day run ids and the raw CSVs' midnight split). One route at a
-   time bounds memory (`MAX_WINDOW_DAYS`). Budget: a 92-day call for route 8 or 66, about 2.0M arrivals, takes under 2 minutes
-   and 4 GB, Methods 2 to 5 together (estimate; measure on `data/`, then pin: `headways` and `wait_cells` took about 18 s on
-   2.9M arrivals, `docs/2026-12-07-wait-time-fixture-qa.md`).
+   time bounds memory (`MAX_WINDOW_DAYS`). Budget: a `COMPARISON_WINDOW` call for route 8 or 66, about 2.8M arrivals, takes
+   under 2 minutes and 4 GB, Methods 2 to 5 together (estimate; measure on `data/`, then pin: `headways` and `wait_cells`
+   took about 18 s on 2.9M arrivals, `docs/2026-12-07-wait-time-fixture-qa.md`).
 3. **Patterns.** Build `pattern_stops` with `cta.bustracker.pattern_stops_table` of the view's pattern ids and
    `--pattern-cache`. Make no API call: a pid missing from the cache raises that function's `FileNotFoundError`.
 4. **Waits.** Call `headways(view, pattern_stops, index=index)` with the default `hold_archive` (the script has no switch for
@@ -78,21 +78,35 @@ Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook an
    - (d) waits from the raw CSVs, 2026-08-13 to 2026-09-27, by day of the week, labelled `mansueto_raw`, over
      `DAYTIME_HOURS` only: late-night raw-CSV numbers wait for stitching across day files (playbook "Mansueto raw day files
      are calendar days, not service days");
-   - (e) whether Mon to Thu are alike, on routes 8 and 66 over `COMPARISON_WINDOW` (route 65 is left out: its 3 or 4 days
-     cannot tell a weekday effect from noise): per stop key and each hour of `DAYTIME_HOURS` (one-hour cells), over cells
-     with at least `MIN_DAYS_FOR_COMPARISON` days on both sides, z = (mean A − mean B) / √(se A² + se B²), se =
-     (`mean_wait_hi_s` − `mean_wait_s`) / t, t = `scipy.stats.t.ppf((1 + WAIT_INTERVAL_LEVEL) / 2, n_days − 1)` (the upper
-     bound, as the lower one is floored at 0); per route, direction and weekday pair (the six Mon to Thu pairs and the four
-     Fri pairs), the share of cells with |z| > `Z_FLAG`, against about 5% if the days are alike. Cells of one stop share
-     days, so the shares are descriptive, not a test. Set no threshold for "alike"; the owner decides whether a pooling ADR
-     follows. ADR-017 point 4 names a different benchmark (Open questions);
+   - (e) whether Mon to Thu are alike, on routes 8 and 66 over `COMPARISON_WINDOW`, against the floor ADR-017 point 4 sets
+     (design: owner, 2026-12-08; route 65 is left out: its 3 or 4 days cannot tell a weekday effect from noise):
+     - per stop key and each hour of `DAYTIME_HOURS` (one-hour cells), take each date's rider time x_d and wait numerator
+       M_d: one `wait_cells(h, start=d, end=d)` call per date d, on the headways that overlap d, gives them as `rider_s` and
+       `rider_s` × `mean_wait_s` (prior art: the route 65 notebook's section 5). A set of n dates has mean R = ΣM / Σx and
+       standard error se = √(n / (n − 1) · Σ(M_d − R · x_d)²) / Σx, the formula of `cta.waits` Method 7 without its
+       t-quantile. First `assert` that these sums give the script's whole-window cells within 1e-6 s: `mean_wait_s` as R,
+       `mean_wait_hi_s` as R + t · se and `mean_wait_lo_s` as R − t · se floored at 0, t at `WAIT_INTERVAL_LEVEL` with
+       n − 1 degrees of freedom;
+     - split each weekday's dates in the window by the parity of their ISO week number;
+     - floor: per weekday Mon to Fri, its odd weeks against its even weeks. Pair A, B (the six Mon to Thu pairs and the four
+       Fri pairs): A's odd weeks against B's even weeks, and A's even weeks against B's odd. Floor and pair then both
+       compare 8 to 10 dates with 8 to 10 on other weeks and differ only in the weekday, and alternate weeks put every month
+       of the window in both halves. Halves cut by alternate dates would put two weekdays on the same weeks after a
+       holiday, and same-week days share weather, detours and events;
+     - over cells with at least `MIN_DAYS_FOR_COMPARISON` dates on each side, z = (R_A − R_B) / √(se_A² + se_B²). Per
+       route and direction, report each pair's share of cells with |z| > `Z_FLAG` (its two comparisons pooled) beside the
+       floor (the five weekdays' splits pooled; each weekday's own split shown too).
+
+     Cells of one stop share days, so the shares are descriptive, not a test. Set no threshold for "alike"; the owner
+     decides whether a pooling ADR follows (ADR-017 point 4);
    - (f) the interval's coverage on routes 8 and 66, as the route 65 note measured it: per weekday type, every stop-hour
-     cell with all of that weekday's days in `COMPARISON_WINDOW`, `DRAWS` random subsets of each size in `SUBSET_DAYS`
-     (seed `DRAW_SEED`), the share whose interval contains the all-days value, overall and among subsets whose half-width is
-     at most `WIDTH_RULE_CHECK` of the mean, reported separately for `DAYTIME_HOURS` and the service edges (route 65: 90% to
-     96% against 84% to 90%, `docs/2026-12-05-route-65-interval-edge-hours.md`). State beside each size the share of the
-     reference's days a subset holds (8 of 12 is 67%; route 65's 8 of 15 was 53%): the more a subset overlaps its
-     reference, the more the coverage flatters the interval (route 65 note).
+     cell with all of that weekday's days in `COMPARISON_WINDOW` (17 or 18 for Mon to Fri), `DRAWS` random subsets of each
+     size in `SUBSET_DAYS` (seed `DRAW_SEED`) taken from (e)'s per-day sums, the share whose interval contains the all-days
+     value, overall and among subsets whose half-width is at most `WIDTH_RULE_CHECK` of the mean, reported separately for
+     `DAYTIME_HOURS` and the service edges (route 65: 90% to 96% against 84% to 90%,
+     `docs/2026-12-05-route-65-interval-edge-hours.md`). State beside each size the share of the reference's days a subset
+     holds (8 of 17 or 18 is 44% to 47%; route 65's 8 of 15 was 53%): the more a subset overlaps its reference, the more
+     the coverage flatters the interval (route 65 note).
 7. **Note.** State the results in the Findings cell and a dated note (`/finding`), with these caveats:
    - short-turns are invisible in Mansueto and trip ends are extrapolated (playbook gotcha);
    - a run can span the overnight layover (on 2025-10-14 one 9368 run dated 2025-10-13 has 64 arrivals from 00:01 to
@@ -123,17 +137,17 @@ published exclusion.
 
 | Name | Value | Evidence | Sensitivity if changed |
 |---|---|---|---|
-| `MAX_WINDOW_DAYS` | 92 | the longest window the report needs is 88 days (`COMPARISON_WINDOW`); route 65's 92 days are 840,744 arrivals (route 65 note), routes 8 and 66 about 2.4 times as many (estimate: their two main parquets are 2.4 times route 65's in bytes) | a longer window raises instead of running out of memory; raise it with a measurement |
+| `MAX_WINDOW_DAYS` | 130 | the longest window the report needs is 127 days (`COMPARISON_WINDOW`); route 65's 92 days are 840,744 arrivals (route 65 note), routes 8 and 66 about 2.4 times as many (estimate: their two main parquets are 2.4 times route 65's in bytes), so about 2.8M in 127 days | a longer window raises instead of running out of memory; raise it with a measurement |
 | `DAYTIME_HOURS` | (6, 20) | the EDA's and first results' daytime span | changes which headways (b) and (c) clip |
 | `REPRODUCE_TOLERANCE_MIN` | 0.1 | route 65 measured: equal at one decimal (`docs/2026-12-01-route-65-wait-uncertainty.md`); routes 8 and 66 an estimate: only headways across 06:00 and 20:00 move, as the first results cut them per service date | a looser tolerance hides a method change |
 | `FIRST_RESULTS_WINDOWS` | routes 8 and 66: 2026-05-01 to 2026-07-27; route 65: 2026-07-01 to 2026-07-27 | the first results' wait windows, copied from its `WAIT_WINDOWS` (`notebooks/routes_8_65_66_first_results.ipynb` cell 1) | another window is not a reproduction |
 | `YEAR_APART_WINDOWS` | route 8: 2025-05-01 to 2025-07-27 against 2026-05-01 to 2026-07-27; route 66: 2025-07-01 to 2025-07-27 against 2026-07-01 to 2026-07-27 | the first results' year-apart windows, copied from its `WAIT_COMPARE` (same cell): route 8 under 0.5% retired-pid rows in 2025, route 66 none from 2025-07 | as above |
-| `COMPARISON_WINDOW` | 2026-05-01 to 2026-07-27 | the first results' window for routes 8 and 66: no retired-pid rows on route 66, under 0.5% on route 8; 12 of each weekday Mon to Fri (2026-05-25 and 2026-07-03 are `holiday`), 13 Sat and Sun, counted with `cta.calendar.day_type` | a longer window adds days and mixes months (route 65 note) |
+| `COMPARISON_WINDOW` | 2026-03-23 to 2026-07-27 | the shortest window from a Monday to the Mansueto edge in which each weekday's odd and even ISO weeks hold `MIN_DAYS_FOR_COMPARISON` dates (owner, 2026-12-08): Mon 10 and 8, Tue to Thu 9 and 9, Fri 8 and 9 (2026-05-25 and 2026-07-03 are `holiday`; counted with `cta.calendar.day_type`); 18 of each weekday Mon to Thu, 17 Fri. After both routes' `RETIRED_PID_FREE_FROM` (route 66 2025-07-01; route 8 none, under 0.5% retired-pid rows throughout) and inside the first results' "during" (2025-09-29 to 2026-07-27). The first results' 2026-05-01 start gives Mondays 7 and 5 | a later start leaves a half under 8 dates; an earlier one adds dates and mixes more months (route 65 note), which alternate weeks spread over both halves |
 | `MIN_DAYS_FOR_COMPARISON` | 8 | route 65 note: from 8 days the interval covers the 15-day value in 96% of draws, and 95% even among draws a 25% width rule keeps (70% at 3 days, 79% at 4): a count of days has no selection by luck (ADR-018 point 3) | at 6 days, 93% and 90% |
-| `Z_FLAG` | 2 | a difference over 2 standard errors: about 5% of cells if the days are alike and the intervals hold their level (4.6% for a normal, 5.8% for a t with 22 degrees of freedom, about two 12-day cells) | descriptive only; the shares move with it |
+| `Z_FLAG` | 2 | a difference over 2 standard errors, counted for the pairs and for the floor alike: if the se were exact, 4.6% of alike cells for a normal and 6.3% for a t with 16 degrees of freedom (two 9-date halves); the floor measures the share the real intervals give | descriptive only; the shares move with it, the pair's and the floor's together |
 | `WIDTH_RULE_CHECK` | 0.25 | the rule the route 65 note tested, repeated so the two notes compare | descriptive only |
 | `DRAWS`, `DRAW_SEED`, `SUBSET_DAYS` | 150; 1; (3, 4, 6, 8) | the route 65 note's draws, repeated so the two notes compare | more draws narrow the coverage estimates |
-| Mon to Thu "alike" criterion | unknown | measured in (e); the owner decides from the reported shares | decides whether ADR-017 point 4 is amended |
+| Mon to Thu "alike" criterion | unknown | measured in (e); the owner decides from the pairs' shares against the floor | decides whether a pooling ADR amends ADR-017 point 4 |
 
 ## Fixtures
 
@@ -168,10 +182,10 @@ Hand-built defaults (a case names only what differs):
 - `qa.csv` is read with the `dtype` map of Outputs.
 
 - [ ] `test_route_waits_window` (hand-built):
-  - `--start 2026-05-01 --end 2026-07-31`, 92 days → runs and writes the three files, the cells and histogram empty and
+  - `--start 2026-03-01 --end 2026-07-08`, 130 days → runs and writes the three files, the cells and histogram empty and
     `qa.csv` a header only (the root has no rows then). *Pins:* Method 1; `MAX_WINDOW_DAYS`; Outputs (a route with no row
-    gets no QA row). *Catches:* counting `end − start` (91) as the window's days.
-  - `--start 2026-05-01 --end 2026-08-01`, 93 days → `ValueError`, and `--out` not created. *Pins:* Method 1. *Catches:*
+    gets no QA row). *Catches:* counting `end − start` (129) as the window's days.
+  - `--start 2026-03-01 --end 2026-07-09`, 131 days → `ValueError`, and `--out` not created. *Pins:* Method 1. *Catches:*
     `>=` for `>`, or checking after reading or creating the folder.
   - `--start 2026-09-22 --end 2026-09-21` → `ValueError`, and `--out` not created. *Pins:* Method 1. *Catches:* a
     negative span passing the length check and writing empty files.
@@ -230,22 +244,3 @@ Hand-built defaults (a case names only what differs):
   first results notebook's section 1 does) and (e) and (f) are measurements, which CLAUDE.md lets a notebook carry without
   a spec. The alternative is a third spec that moves (b)'s pooling, (e)'s z-shares and (f)'s draws into a tested helper;
   worth it only if the Phase 3 refresh repeats them.
-- (e) does not measure what ADR-017 point 4 (Accepted) names. The ADR compares the difference between two weekdays
-  "against the noise floor of one weekday's odd against even weeks"; (e) compares the share of |z| > `Z_FLAG` with a
-  nominal 5%. The nominal share holds only if the intervals hold their level, which the route 65 note measured at 90% to 96%
-  (3 to 8 days): alike weekdays can pass 5% from that alone, and a split of one weekday's own days measures the floor
-  directly. In `COMPARISON_WINDOW` the floor cannot meet `MIN_DAYS_FOR_COMPARISON` (8, named in ADR-018 point 3): 12 of each
-  weekday split into halves of about 6 (by ISO week parity, Mondays 7 and 5, Memorial Day being a `holiday`). Options:
-  1. (Proposed) `COMPARISON_WINDOW` 2026-03-23 to 2026-07-27, 127 days, Monday to Monday: 18 of each weekday Mon to Thu
-     and 17 Fri, after both routes' `RETIRED_PID_FREE_FROM` (route 66 2025-07-01, route 8 none), all inside the closures
-     (the first results' "during"). Split each weekday's dates by ISO week parity: every weekday then has 8 to 10 in each
-     half (Mon 10 and 8, Tue to Thu 9 and 9, Fri 8 and 9; measured with `cta.calendar.day_type`). Floor: per weekday, its
-     odd weeks against its even weeks. Pair A, B: A's odd weeks against B's even weeks, and A's even against B's odd, so
-     floor and pair both compare 8 to 10 days with 8 to 10 on other weeks and differ only in the weekday (halves cut by
-     alternate dates instead would put the two weekdays on the same weeks after a holiday). Report each pair's share beside
-     the floor of its route and direction. The window mixes March to July (route 65 note: monthly means move), but
-     alternate weeks put every month in both halves. `MAX_WINDOW_DAYS` becomes 130 (about 2.8M arrivals for route 8 or 66, estimate). No ADR
-     changes; (f)'s 8-day subsets then hold 44% to 47% of their 17- or 18-day reference, below route 65's 8 of 15 (53%).
-  2. Keep 88 days and build the floor from halves of about 6, exempt from `MIN_DAYS_FOR_COMPARISON`: amends ADR-018
-     point 3.
-  3. Keep (e) as written, against the nominal 5%: amends ADR-017 point 4.
