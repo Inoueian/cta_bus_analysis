@@ -29,7 +29,7 @@ on route 65, `docs/2026-12-01-route-65-wait-uncertainty.md`).
 | Notebook | `notebooks/routes_8_65_66_waits.ipynb`, Findings cell (the owner's run, Order of work) | — | — |
 | Note | `docs/<date>-routes-8-65-66-waits.md` (`/finding`; the owner's run) | — | — |
 | Pinned estimate | `specs/run-level-reader.md` Method 2: the ~1.3M `primary_source_absent` rows replaced by the measured count (the owner's run) | — | — |
-| Docs | by `/implement`: `specs/wait-time-distribution.md` Method, "the caller splits anything larger" (the caller raises over `MAX_WINDOW_DAYS` instead). By the owner, after Methods 6 and 7: `specs/run-level-reader.md` notes at the end, "Not yet run on real data: the ~1.3M raw rows…" (the measured count, and this note); the TODO.md item (`/todo` closes it) and this spec's Status | — | — |
+| Docs | by `/implement`: `specs/wait-time-distribution.md` Method, "the caller splits anything larger" (the caller raises over `MAX_WINDOW_DAYS` instead). By the owner, after Methods 6 and 7: `specs/run-level-reader.md` notes at the end, "Not yet run on real data: the ~1.3M raw rows…" (the measured count, and this note); the remaining TODO.md item (`/todo` closes it) and this spec's Status | — | — |
 
 ## Method
 
@@ -44,9 +44,10 @@ Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook an
 Order of work (owner, 2026-12-08). `/implement` builds Methods 1 to 5, that is `scripts/route_waits.py` and
 `tests/test_route_waits.py`, and the Docs row's `specs/wait-time-distribution.md` line: it does not touch notebooks, and
 `data/` is local. The owner runs Methods 6 and 7 on `data/` once the script has landed: the notebook, the note, the measured
-count pinned in `specs/run-level-reader.md` and its "Not yet run on real data" line. Until then `/implement` does not close
-the TODO.md item or flip Status to `done`, and says in its report that Methods 6 and 7 remain; the owner does both (`/todo`)
-after the Findings cell and the note exist.
+count pinned in `specs/run-level-reader.md` and its "Not yet run on real data" line. `/implement` leaves Status `ready` and
+splits the TODO.md item with `/todo` ("Partially done"): a Done line for the script, with the date, this spec's path and its
+test counts, and the item reworded to the owner's run of Methods 6 and 7, its marker still `(ready)`. The owner closes that
+item and flips Status to `done` after the Findings cell and the note exist.
 
 1. **Window.** Raise `ValueError` before reading or creating anything when `--start` to `--end`, both inclusive, spans more
    than `MAX_WINDOW_DAYS` days, or `--end` is before `--start`: whole-history runs need a chunking this spec does not define.
