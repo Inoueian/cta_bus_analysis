@@ -72,7 +72,11 @@ Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook an
      from the four day cells: mean = Σ `rider_s` × `mean_wait_s` / Σ `rider_s`, even = Σ `rider_s` ÷ Σ(`rider_s` /
      `even_wait_s`), riders waiting over 15 min = Σ `rider_s` × `share_over_15_min` / Σ `rider_s`, exact because all three
      are additive in rider time. The cell `assert`s mean and even within `REPRODUCE_TOLERANCE_MIN` of the note; the share is
-     shown beside the note's, without a tolerance;
+     shown beside the note's, without a tolerance. `cta.waits` and the first results differ in three ways that can each
+     move a number (the tolerance's evidence): clipping at 06:00 and 20:00, the `last_stop_arrival` drop, the day type by
+     the rider's date. So before the assert the cell checks whether a reference stop is the last stop (largest
+     `stop_rank`) of any pattern in the view, and counts the arrivals `last_stop_arrival` drops there. A failed assert is
+     reported with its measured cause, never answered by loosening `REPRODUCE_TOLERANCE_MIN`;
    - (c) the first results' year-apart table for routes 8 and 66, the same way, over `YEAR_APART_WINDOWS` (route 66's
      2026 side is July only, not `FIRST_RESULTS_WINDOWS`);
    - (d) waits from the raw CSVs, 2026-08-13 to 2026-09-27, by day of the week, labelled `mansueto_raw`, over
@@ -80,13 +84,19 @@ Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook an
      are calendar days, not service days");
    - (e) whether Mon to Thu are alike, on routes 8 and 66 over `COMPARISON_WINDOW`, against the floor ADR-017 point 4 sets
      (design: owner, 2026-12-08; route 65 is left out: its 3 or 4 days cannot tell a weekday effect from noise):
-     - per stop key and each hour of `DAYTIME_HOURS` (one-hour cells), take each date's rider time x_d and wait numerator
-       M_d: one `wait_cells(h, start=d, end=d)` call per date d, on the headways that overlap d, gives them as `rider_s` and
-       `rider_s` × `mean_wait_s` (prior art: the route 65 notebook's section 5). A set of n dates has mean R = ΣM / Σx and
-       standard error se = √(n / (n − 1) · Σ(M_d − R · x_d)²) / Σx, the formula of `cta.waits` Method 7 without its
-       t-quantile. First `assert` that these sums give the script's whole-window cells within 1e-6 s: `mean_wait_s` as R,
-       `mean_wait_hi_s` as R + t · se and `mean_wait_lo_s` as R − t · se floored at 0, t at `WAIT_INTERVAL_LEVEL` with
-       n − 1 degrees of freedom;
+     - the notebook builds the headways itself, with the calls of Methods 2 to 4 and the script's arguments
+       (`read_run_level` of `COMPARISON_WINDOW` padded a day each side, `pattern_stops_table`, `headways`): the script has
+       only `main`, and no notebook imports from `scripts/` or holds importable code (CLAUDE.md). Per route and date d of
+       `COMPARISON_WINDOW`, one `wait_cells(h_d, start=d, end=d)` with `hours=None` (24 one-hour cells), `h_d` the headways
+       overlapping d's Chicago day, gives each stop key and hour its rider time x_d (`rider_s`) and wait numerator M_d
+       (`rider_s` × `mean_wait_s`); prior art: the route 65 notebook's sections 5 and 10. The sums are kept for every hour:
+       (e) reads the cells of `DAYTIME_HOURS` (hours 6 to 19), (f) those and `EDGE_HOURS`. A date belongs to the weekday
+       `cta.calendar.day_type` gives; a `holiday` date belongs to none;
+     - a set of n dates has mean R = ΣM / Σx and standard error se = √(n / (n − 1) · Σ(M_d − R · x_d)²) / Σx, the formula of
+       `cta.waits` Method 7 without its t-quantile. First `assert` that these sums give the cells of `scripts/route_waits.py`
+       run over `COMPARISON_WINDOW` without `--hours` (`cells.parquet`) within 1e-6 s: `mean_wait_s` as R, `mean_wait_hi_s`
+       as R + t · se and `mean_wait_lo_s` as R − t · se floored at 0, t at `WAIT_INTERVAL_LEVEL` with n − 1 degrees of
+       freedom;
      - split each weekday's dates in the window by the parity of their ISO week number;
      - floor: per weekday Mon to Fri, its odd weeks against its even weeks. Pair A, B (the six Mon to Thu pairs and the four
        Fri pairs): A's odd weeks against B's even weeks, and A's even weeks against B's odd. Floor and pair then both
@@ -94,16 +104,20 @@ Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook an
        of the window in both halves. Halves cut by alternate dates would put two weekdays on the same weeks after a
        holiday, and same-week days share weather, detours and events;
      - over cells with at least `MIN_DAYS_FOR_COMPARISON` dates on each side, z = (R_A − R_B) / √(se_A² + se_B²). Per
-       route and direction, report each pair's share of cells with |z| > `Z_FLAG` (its two comparisons pooled) beside the
-       floor (the five weekdays' splits pooled; each weekday's own split shown too).
+       route and direction, report for each pair, beside the floor (the five weekdays' splits pooled; each weekday's own
+       split shown too): the share of cells with |z| > `Z_FLAG` (the pair's two comparisons pooled), which says how
+       detectable a difference is, and the median |R_A − R_B| in seconds and as a share of (R_A + R_B) / 2, which says how
+       large it is (ADR-017 point 4 names the difference itself);
+     - the notebook also prints each date's run count per route beside its day type's median, for the owner to read: no
+       threshold and no exclusion (how days are marked is the Event days item's, TODO.md Phase 1, Later).
 
      Cells of one stop share days, so the shares are descriptive, not a test. Set no threshold for "alike"; the owner
      decides whether a pooling ADR follows (ADR-017 point 4);
-   - (f) the interval's coverage on routes 8 and 66, as the route 65 note measured it: per weekday type, every stop-hour
-     cell with all of that weekday's days in `COMPARISON_WINDOW` (17 or 18 for Mon to Fri), `DRAWS` random subsets of each
-     size in `SUBSET_DAYS` (seed `DRAW_SEED`) taken from (e)'s per-day sums, the share whose interval contains the all-days
+   - (f) the interval's coverage on routes 8 and 66, as the route 65 note measured it: per weekday Mon to Fri, every
+     stop-hour cell with all of that weekday's days in `COMPARISON_WINDOW` (17 or 18), `DRAWS` random subsets of each size
+     in `SUBSET_DAYS` (seed `DRAW_SEED`) taken from (e)'s per-day sums, the share whose interval contains the all-days
      value, overall and among subsets whose half-width is at most `WIDTH_RULE_CHECK` of the mean, reported separately for
-     `DAYTIME_HOURS` and the service edges (route 65: 90% to 96% against 84% to 90%,
+     the cells of `DAYTIME_HOURS` and of `EDGE_HOURS` (route 65: 90% to 96% against 84% to 90%,
      `docs/2026-12-05-route-65-interval-edge-hours.md`). State beside each size the share of the reference's days a subset
      holds (8 of 17 or 18 is 44% to 47%; route 65's 8 of 15 was 53%): the more a subset overlaps its reference, the more
      the coverage flatters the interval (route 65 note).
@@ -119,7 +133,11 @@ Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook an
    - the Mon to Thu means of route 65 move by month (10.9, 12.0, 12.7 min east, May to July), so a window spanning months
      averages a moving quantity;
    - until the adapter drops them, Mansueto's midnight duplicates put a phantom bus in the cells of about 22:00 to 01:00
-     (`docs/2026-12-05-mansueto-midnight-duplicate-trips.md`; (b), (c), (e) and (f) are daytime and barely touched);
+     (`docs/2026-12-05-mansueto-midnight-duplicate-trips.md`; (b), (c), (d) and (e) are daytime and barely touched, but
+     (f)'s `EDGE_HOURS` cells hold those hours, so its edge coverage carries the phantom bus);
+   - event days are not flagged (TODO.md Phase 1, Later): the first results vouched for 2026-05-01 onward, and
+     `COMPARISON_WINDOW` starts 2026-03-23, so its March and April dates are unchecked; they enter the floor and the
+     pairs alike, and the run counts printed in (e) are the only look at them;
    - the raw CSVs, like the archive, leave arrival holes where fix pairs are over their cap (660 s), so a raw-CSV headway can
      span a missed arrival (`docs/2026-12-03-gtfsrt-dashboard-review.md` method table; playbook "Archive arrivals go missing
      where fix pairs are over 180 s apart…");
@@ -138,8 +156,9 @@ published exclusion.
 | Name | Value | Evidence | Sensitivity if changed |
 |---|---|---|---|
 | `MAX_WINDOW_DAYS` | 130 | the longest window the report needs is 127 days (`COMPARISON_WINDOW`); route 65's 92 days are 840,744 arrivals (route 65 note), routes 8 and 66 about 2.4 times as many (estimate: their two main parquets are 2.4 times route 65's in bytes), so about 2.8M in 127 days | a longer window raises instead of running out of memory; raise it with a measurement |
-| `DAYTIME_HOURS` | (6, 20) | the EDA's and first results' daytime span | changes which headways (b) and (c) clip |
-| `REPRODUCE_TOLERANCE_MIN` | 0.1 | route 65 measured: equal at one decimal (`docs/2026-12-01-route-65-wait-uncertainty.md`); routes 8 and 66 an estimate: only headways across 06:00 and 20:00 move, as the first results cut them per service date | a looser tolerance hides a method change |
+| `DAYTIME_HOURS` | (6, 20) | the EDA's and first results' daytime span | changes which headways (b) and (c) clip, and which hour cells (e) and (f) read |
+| `EDGE_HOURS` | ((0, 6), (20, 24)) | the hours outside `DAYTIME_HOURS`, where a day can bring little rider time to a cell: the route 65 edge note's "service edges", 796 of its 2,845 stop-hour cells (`docs/2026-12-05-route-65-interval-edge-hours.md`) | changes which cells (f) reports as edges |
+| `REPRODUCE_TOLERANCE_MIN` | 0.1 | a mean or even wait within 0.1 min is the first results' number at its one decimal. `cta.waits` differs from them in three ways, any of which can move a number: it clips headways at 06:00 and 20:00 (the first results counted a headway whole by its midpoint's hour), drops arrivals at a pattern's last stop (`last_stop_arrival`; they kept them) and takes the day type from the rider's date (they took `service_date`). Route 65 measured: equal at one decimal (`docs/2026-12-01-route-65-wait-uncertainty.md`); routes 8 and 66 an estimate | a looser tolerance hides a method change; a failed assert is explained, not loosened |
 | `FIRST_RESULTS_WINDOWS` | routes 8 and 66: 2026-05-01 to 2026-07-27; route 65: 2026-07-01 to 2026-07-27 | the first results' wait windows, copied from its `WAIT_WINDOWS` (`notebooks/routes_8_65_66_first_results.ipynb` cell 1) | another window is not a reproduction |
 | `YEAR_APART_WINDOWS` | route 8: 2025-05-01 to 2025-07-27 against 2026-05-01 to 2026-07-27; route 66: 2025-07-01 to 2025-07-27 against 2026-07-01 to 2026-07-27 | the first results' year-apart windows, copied from its `WAIT_COMPARE` (same cell): route 8 under 0.5% retired-pid rows in 2025, route 66 none from 2025-07 | as above |
 | `COMPARISON_WINDOW` | 2026-03-23 to 2026-07-27 | the shortest window from a Monday to the Mansueto edge in which each weekday's odd and even ISO weeks hold `MIN_DAYS_FOR_COMPARISON` dates (owner, 2026-12-08): Mon 10 and 8, Tue to Thu 9 and 9, Fri 8 and 9 (2026-05-25 and 2026-07-03 are `holiday`; counted with `cta.calendar.day_type`); 18 of each weekday Mon to Thu, 17 Fri. After both routes' `RETIRED_PID_FREE_FROM` (route 66 2025-07-01; route 8 none, under 0.5% retired-pid rows throughout) and inside the first results' "during" (2025-09-29 to 2026-07-27). The first results' 2026-05-01 start gives Mondays 7 and 5 | a later start leaves a half under 8 dates; an earlier one adds dates and mixes more months (route 65 note), which alternate weeks spread over both halves |
