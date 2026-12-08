@@ -6,7 +6,8 @@ A development tool tied to the repo checkout: every case reads ``tests/fixtures/
 committed fixture; ``fixture_qa`` runs one and normalises it; ``diff_qa`` compares it with the rows of
 ``tests/fixtures/qa_baseline.csv``. ``scripts/qa.py`` is the CLI and the only writer of that file
 (``--record``); ``tests/test_qa_baseline.py`` fails on any difference, which is how a threshold or
-exclusion change becomes visible (CLAUDE.md Rule 2). A new adapter adds a case.
+exclusion change becomes visible (CLAUDE.md Rule 2). A new adapter adds a case, and so does a metric with its
+own exclusions (``waits_2025_12_02_routes8_65_66``, specs/wait-time-distribution.md).
 
 Nothing here touches the network or ``data/``: patterns come from ``tests/fixtures/getpatterns/`` by
 explicit directory, never the local getpatterns cache, and the archive case reads the committed fixture index.
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from cta import archive, bustracker, mansueto_raw, views
+from cta import archive, bustracker, mansueto_raw, views, waits
 from cta.qa import QA_COLUMNS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +37,7 @@ ROUTE3_PIDS = ["18414", "18415"]  # on mansueto_2026-07-27_route3.parquet
 PID_6410 = ["6410"]  # on mansueto_6410_last30d.parquet
 ROUTES_8_65_66_PIDS = REPO_ROOT / "notebooks" / "routes_8_65_66_pids.json"
 RAW_DAY = "2026-10-22"  # mansueto_raw_2026-10-22_michigan.csv.gz
+WAITS_DAY = "2025-12-02"  # mansueto_2025-12-02_routes8_65_66.parquet (specs/wait-time-distribution.md, Fixtures)
 
 BASELINE_COLUMNS = ["case", "key"] + QA_COLUMNS
 ROW_KEY = ["case", "key", "stage", "reason"]
@@ -91,12 +93,27 @@ def _routes_8_65_66_pids() -> list[str]:
     return [str(p["pid"]) for p in data["pids"] if p.get("getpatterns_ok")]
 
 
+def _waits_case(day: str = WAITS_DAY) -> pd.DataFrame:
+    """Wait QA on the routes 8, 65, 66 fixture day: its Mansueto view (committed stop windows) through
+    ``views.one_source_per_day``, ``waits.headways`` with default keywords and ``waits.wait_cells`` for ``day``
+    (specs/wait-time-distribution.md, Outputs); key = route."""
+    pids = _routes_8_65_66_pids()
+    stops = bustracker.pattern_stops_table(pids, GETPATTERNS_DIR)
+    end = str(pd.Timestamp(day).date() + pd.Timedelta(days=1))
+    view, _ = views.run_level_from_mansueto_with_qa(pids, parquet_dir=FIXTURES, pattern_stops=stops, start=day, end=end)
+    view, _ = views.one_source_per_day(view)
+    headways, qa = waits.headways(view, stops)
+    _, _, qa_cells = waits.wait_cells(headways, start=day, end=day)
+    return pd.concat([qa, qa_cells], ignore_index=True).rename(columns={"route": "key"})
+
+
 FIXTURE_CASES = {
     "archive": _archive_case,
     "mansueto_route3": functools.partial(_mansueto_case, ROUTE3_PIDS),
     "mansueto_6410": functools.partial(_mansueto_case, PID_6410),
     "mansueto_raw": _mansueto_raw_case,
     "mansueto_2025_10_14_routes8_65_66": lambda: _mansueto_case(_routes_8_65_66_pids(), day="2025-10-14"),  # specs/mansueto-stop-validity.md
+    "waits_2025_12_02_routes8_65_66": _waits_case,  # specs/wait-time-distribution.md
 }
 
 

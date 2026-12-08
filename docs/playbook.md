@@ -34,6 +34,7 @@ One line per note, newest first. `/finding` adds a line when it writes a note.
 
 | Note | Tags | One line |
 |---|---|---|
+| `2026-12-07-wait-time-fixture-qa.md` | `kind:qa source:mansueto stage:view topic:qa-table topic:metrics` | `cta.waits` on the routes 8, 65, 66 fixture day: 57,917 arrivals, 47,631 kept (route 65's 9,650 `run_list_incomplete`, 636 `last_stop_arrival`), 47,059 headways (214 `service_break`), 4 zero-length headways without rider time; `525` east daytime mean wait 295.4 s against 182.3 s even-spacing. Cells match a per-headway reference within 1e-5 s; 2.9M arrivals take about 18 s. New `/qa` case `waits_2025_12_02_routes8_65_66` |
 | `2026-12-07-cta-holiday-observance.md` | `kind:measurement source:mansueto topic:calendar` | CTA runs holiday service on a weekend holiday's observed weekday: Friday 2026-07-03 at Sunday level and Saturday 2026-07-04 at Saturday level on routes 8, 65 and 66, as CTA's 2026-07-02 release planned; Mondays 2022-12-26 and 2023-01-02 at Sunday level in the morning on routes 8 and 65 (66 does not decide). Rows per day of two Mansueto patterns per route, `bus_stop_time` range-read. A Saturday Christmas or New Year's Day is unmeasured |
 | `2026-12-05-route-65-interval-edge-hours.md` | `kind:measurement source:mansueto topic:metrics topic:thresholds` | The day-level wait interval covers the 15-day value in 84% of draws at 3 or 4 days and 90% at 8 over 00:00 to 05:59 and 20:00 to 23:59, against 90% and 96% in daytime; an effective day count in the t-quantile changes that by 0.2 points at most, so the formula stays and coverage is stated by hour range |
 | `2026-12-05-mansueto-midnight-duplicate-trips.md` | `kind:measurement source:mansueto stage:clean topic:dedup topic:calendar` | Some trips that cross midnight are in the Mansueto parquets twice, under run ids that differ only in the trailing date: 26 and 23 trips on the routes 8, 65, 66 fixture days (2.0% and 1.8% of rows), 0.54% of route 65's runs over 92 days, same vehicle and pattern, minutes apart at the same stops; the adapter keeps both. 810 of 847 and 876 of 913 consecutive same-vehicle arrivals at a stop are these |
@@ -178,7 +179,7 @@ Tags: `kind:gotcha source:archive stage:clean topic:calendar`
 - Symptom: a holiday or an outage day is filtered inline in a notebook.
 - Cause: the six Sunday-schedule holidays and the archive `known_gaps` windows are easy to hard-code.
 - Source of the list: CTA's schedules page, `https://www.transitchicago.com/schedules/`, quoted by the owner on 2026-11-13: "Sunday schedules apply on New Year’s Day, Memorial Day, Independence Day, Labor Day, Thanksgiving and Christmas (and/or on their dates of observance)." The six names match `cta.calendar.cta_holidays` exactly. The vault note the code used to cite (`cta-holiday-schedule-filtering`, migrated 2026-11-13) held no list.
-- Dates of observance (answered 2026-12-07, `docs/2026-12-07-cta-holiday-observance.md`; ADR-019): CTA runs a weekend holiday's Sunday schedule on its observed weekday, not on the weekend date. A Saturday holiday moves to the Friday before and the Saturday keeps Saturday service (2026-07-03 ran at Sunday level, 2026-07-04 at Saturday level, as CTA's 2026-07-02 release planned); a Sunday holiday moves to the Monday after (2022-12-26 and 2023-01-02 at Sunday level). `cta_holidays` still returns each holiday's own date only, so `calendar_flag` flags 2026-07-04 and not 2026-07-03 until `specs/wait-time-distribution.md` Method 1 lands (Rule 2). A Saturday Christmas or New Year's Day is unmeasured (next: 2027-12-24 and 25, 2027-12-31 and 2028-01-01).
+- Dates of observance (answered 2026-12-07, `docs/2026-12-07-cta-holiday-observance.md`; ADR-019): CTA runs a weekend holiday's Sunday schedule on its observed weekday, not on the weekend date. A Saturday holiday moves to the Friday before and the Saturday keeps Saturday service (2026-07-03 ran at Sunday level, 2026-07-04 at Saturday level, as CTA's 2026-07-02 release planned); a Sunday holiday moves to the Monday after (2022-12-26 and 2023-01-02 at Sunday level). `cta_holidays` returns those observed dates since `specs/wait-time-distribution.md` Method 1 landed (2026-12-07), named `"<holiday> (observed)"`, so `calendar_flag` and `cta.calendar.day_type` mark 2026-07-03 and not 2026-07-04. A Saturday Christmas or New Year's Day is unmeasured (next: 2027-12-24 and 25, 2027-12-31 and 2028-01-01).
 - Fix: `cta.calendar.calendar_flag` labels each service date (`holiday:<name>`, `known_gap_day`, and with `source=` also `coverage_gap` for a date outside that source's declared coverage; the views pass their source); pairs that span a `known_gaps` window are dropped as `spans_known_gap`, the day itself stays; that includes reduced-polling windows (gotcha "Archive known gaps include reduced-polling windows, not only outages"). Exclusions and coverage windows live only in `cta/calendar.py`.
 
 ### `getpatterns` has a daily budget
@@ -325,8 +326,8 @@ Tags: `kind:gotcha source:mansueto stage:clean topic:thresholds`
 ### pandas 3 turns None into NaN in a string column
 Tags: `kind:gotcha stage:clean topic:identifiers`
 - Symptom: a test asserting `value is None` fails on a nullable string column (an ISO day such as `valid_from`), or a column built from records with `None` comes back as dtype `str` holding NaN.
-- Cause: `requirements.txt` asks only for `pandas>=2.2`, so a fresh container installs pandas 3 (3.0.5 on 2026-11-21), which infers its `str` dtype for string columns and stores `None` as NaN. Code written against pandas 2's object columns keeps working until it checks for `None` (seen while implementing `specs/stop-validity-measurement.md`).
-- Fix: build such columns as object explicitly (`cta.stop_validity._object_frame`: `pd.Series(values, dtype="object")`), and test with `pd.isna(v)` rather than `v is None`. Pinning pandas is not decided.
+- Cause: `requirements.txt` asked only for `pandas>=2.2` until ADR-020, so a fresh container installed pandas 3 (3.0.5 on 2026-11-21), which infers its `str` dtype for string columns and stores `None` as NaN. Code written against pandas 2's object columns keeps working until it checks for `None` (seen while implementing `specs/stop-validity-measurement.md`).
+- Fix: build such columns as object explicitly (`cta.stop_validity._object_frame`: `pd.Series(values, dtype="object")`), and test with `pd.isna(v)` rather than `v is None`. Since 2026-12-07 the requirements pin pandas 3 (`pandas>=3.0,<4`, ADR-020), so this is the only behaviour to expect.
 
 ### DuckDB 2 relations have no fetchone()
 Tags: `kind:gotcha stage:view`
@@ -360,8 +361,8 @@ Tags: `kind:gotcha stage:figure topic:metrics topic:thresholds`
   On route 65, among draws a 25% rule keeps, the interval covers the 15-day value in 70% (3 days) and 79% (4), against 90%
   over all draws; from 8 days, 95% (`docs/2026-12-01-route-65-wait-uncertainty.md`).
 - Fix: do not gate or flag cells on interval width. Carry the day count and the interval (ADR-018); where a comparison needs a
-  minimum, use a named count of days (`MIN_DAYS_FOR_COMPARISON`, `specs/wait-time-real-data.md`). Nothing in `cta/` computes the
-  interval yet: `specs/wait-time-distribution.md` Method 7.
+  minimum, use a named count of days (`MIN_DAYS_FOR_COMPARISON`, `specs/wait-time-real-data.md`). `cta.waits.wait_cells` computes
+  the interval (`mean_wait_lo_s`, `mean_wait_hi_s`; `specs/wait-time-distribution.md` Method 7) and keeps every cell.
 
 ### `Timestamp.floor("h")` raises on Chicago's repeated fall-back hour
 Tags: `kind:gotcha stage:view topic:timezone`
@@ -371,7 +372,7 @@ Tags: `kind:gotcha stage:view topic:timezone`
   and CST, `notebooks/route_65_wait_uncertainty.ipynb` section 9).
 - Fix: cut at UTC hour boundaries, which are Chicago's clock-hour boundaries because its offsets are whole hours, then take each
   piece's Chicago date and hour; the repeated hour becomes one cell of two clock hours. `specs/wait-time-distribution.md`
-  Method 5; nothing in `cta/` does it yet.
+  Method 5; `cta.waits.wait_cells` does it (`_pieces`), and `tests/test_waits.py` `test_rider_time_pieces` covers both DST days.
 
 ### Archive known gaps include reduced-polling windows, not only outages
 Tags: `kind:gotcha source:archive stage:clean topic:calendar`
@@ -409,6 +410,10 @@ Tags: `kind:pattern stage:clean stage:view`
 ### Read the run-level view for an analysis
 Tags: `kind:pattern stage:view topic:dedup topic:calendar`
 - Call `cta.views.read_run_level(root, routes=, start=, end=, columns=, index=)`; never glob `data/route_run_level/source=*` yourself. On the 25 days the archive and the raw CSVs share, two sources put every bus in twice (ADR-011). The reader keeps the first source of `cta.calendar.SOURCE_PRIORITY` that covers each date and returns a QA table beside the frame: `not_primary_source` rows were seen and set aside, `primary_source_absent` is an ingestion hole the reader does not fill (until the archive half lands, all of 2026-09-28 to 2026-10-27), `no_declared_source` is a date nothing covers. Group the result by `cta.views.STOP_KEY` for the stop-level view. Pass `columns=` on a whole-history read (the windowed Mansueto view is 69,673,421 rows). To test code over several source files, copy `tests/test_run_level_reader.py` `test_read_run_level_layout`: hand-built parquet under `tmp_path`, one file per timestamp unit, compared with `pd.read_parquet` of the same files through `cta.views.one_source_per_day`.
+
+### Compute rider waits at a stop
+Tags: `kind:pattern stage:view topic:metrics`
+- Call `cta.waits.headways(view, pattern_stops, index=)` on `cta.views.read_run_level` rows (`columns=cta.waits.WAIT_INPUT_COLUMNS`) with `cta.bustracker.pattern_stops_table` of the same pids, then `cta.waits.wait_cells(headways, start=, end=, hours=)`; one route and a few months per call (`specs/wait-time-distribution.md`). Archive rows leave as `archive_held_back` until `ARCHIVE_HELD_BACK` is lifted; an analysis that reads them anyway passes `hold_archive=False` and says so. Cells are never pooled; a Mon to Thu figure pools day cells itself: mean and even-spacing waits and histogram shares weighted by `rider_s` are exact, quantiles are not (ADR-017 consequences). The day of a cell is `cta.calendar.day_type` of the rider's Chicago date, not `service_date`.
 
 ### Emit a QA table from a pipeline stage
 Tags: `kind:pattern stage:qa topic:qa-table`

@@ -1,7 +1,7 @@
 # Spec: <short title>
 
 Status: draft | ready | in progress | done
-Owner: <you>  ·  Date: YYYY-MM-DD  ·  TODO item: <link or quote>
+Owner: <you>  ·  Date: YYYY-MM-DD  ·  TODO item: <section> — "<the item's name: its text up to the first ': ', ' — ' or '. ' outside brackets; never its spec marker>"
 Tags: `kind:spec source:<archive|mansueto|bustracker|gtfs> stage:<…> topic:<…>   (vocabulary: docs/playbook.md)`
 
 ## Question
@@ -19,6 +19,8 @@ One paragraph. What rider- or analysis-facing question does this answer? Why now
 | Output | Path / function | Schema | Grain |
 |---|---|---|---|
 | e.g. run-level view | `cta.views.run_level(...)` → DataFrame | ADR-003 columns | one row per (run, stop) |
+| e.g. QA table | second value `cta.<module>.<function>` returns | `["route"] + cta.qa.QA_COLUMNS` | per stage, one row per route of the input and reason; a route none of whose rows reach a stage gets one row, 0 in, 0 out (or: only routes that reach it); ordered by stage, then route |
+| Docs | `cta/__init__.py` (its module list, for a new module), and each line that calls this work still to come (`grep -rn 'specs/<slug>.md'`), by file and heading | — | — |
 
 ## Method
 
@@ -32,10 +34,11 @@ lets `/implement` restructure files the Outputs table does not name.
 Numbered steps. Each opens with what the code does; evidence goes in the Thresholds table or a cited
 `docs/` note, history in a short citation ("owner, date"). Name every threshold. Reference prior art
 (e.g. scorecard.sql step numbers) rather than re-deriving. Every step is pinned by an acceptance case.
+If a step states how much a call handles, give the time it may take at that size, or leave the size out.
 
 ## Thresholds and exclusions
 
-| Name | Value | Evidence | Sensitivity if changed |
+| Name | Value | Evidence (first sentence: the constant's one-line comment) | Sensitivity if changed |
 |---|---|---|---|
 
 ## Fixtures
@@ -46,6 +49,10 @@ Every committed file the acceptance tests read, built with `/fixture`. Existing 
 |---|---|---|---|---|
 | e.g. `tests/fixtures/archive_2026-10-29_<label>.ndjson.gz` | archive day `positions/bus/2026/10/2026-10-29.ndjson.gz` | pids in `<file>` | ~N rows (estimate; measure, then pin) | `scripts/build_archive_fixtures.py --day-file` |
 
+How the unmarked numbers in Acceptance tests were obtained: measured on the committed fixture by <code other
+than the implementation: a prototype, a direct pandas pass>, or derived from Method's formulas <by hand, by a
+script>. A number with neither is marked as an estimate.
+
 ## Acceptance tests
 
 Concrete, runnable. One item per pytest function, starting with its name and fixture; under it one
@@ -54,7 +61,11 @@ wrong implementation it rules out (schema, dtype and reason-sum cases may leave 
 is pinned by at least one case, and a test function's hand-built cases pin one step (the fixture and
 QA-table tests may span them). Every number is a requirement unless marked `~N` or "(estimate; measure,
 then pin)"; `/implement` may correct only marked numbers. About eight test functions at most; split the
-spec by module otherwise.
+spec by module otherwise. Ask for "a parametrize row each" only when every case of the function is such a
+row (pytest parametrizes whole functions); otherwise write "in turn".
+
+Changed assertions (only when the spec changes what existing code does; delete otherwise):
+`tests/test_<x>.py` `test_<y>` asserts <old value> → <new value>. No other test moves (CLAUDE.md rule 7).
 
 Hand-built defaults: route `<r>`, source `<s>`, service date `<D>`, pattern `<p>` at a rank below its last
 (every field that decides whether a row survives an earlier step; a case names only what differs).

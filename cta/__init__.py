@@ -6,15 +6,25 @@ Modules, one per data source plus the shared layers:
   cache it alone owns, reader included (specs/split-cta-api.md).
 - ``mansueto``: StopWatch CloudFront URL helpers, parquet reader, cleaning stages with QA, footer
   ``data_edge`` probe, ``fetch_parquet`` (specs/mansueto-adapter.md).
+- ``mansueto_raw``: Mansueto raw day CSVs: verified fetch, read, clean fixes, fix pairs and QA, run through
+  the archive's pair and imputation stages (specs/mansueto-raw-adapter.md, ADR-009).
 - ``archive``: Transit Alerts position archive ingest, cleaning, fix pairs, stop-arrival imputation
   (specs/archive-adapter.md).
 - ``calendar``: holidays, archive outages, declared source coverage and Mansueto freshness in one
   place; rows are flagged, never dropped, except that ``primary_source`` names the one source the reader
-  keeps on each service date (specs/calendar-module.md, specs/run-level-reader.md).
+  keeps on each service date (specs/calendar-module.md, specs/run-level-reader.md). ``cta_holidays`` returns
+  the dates CTA runs the holiday schedule, a weekend holiday on its observed Friday or Monday (ADR-019);
+  ``DAY_TYPES`` and ``day_type`` give the eight day types of the distributions (ADR-017), and
+  ``RETIRED_PID_FREE_FROM`` the first service date per route with a complete run list
+  (specs/wait-time-distribution.md).
 - ``views``: the ADR-003 run-level view from any of the three sources (``run_level_from_archive``,
   ``run_level_from_mansueto``, ``run_level_from_mansueto_raw``), and ``read_run_level``, the reader
   analyses call: one source per route and service date, with a QA table, and ``STOP_KEY``, the
   grouping that makes the run-level rows the stop-level view (ADR-011, specs/run-level-reader.md).
+- ``waits``: the rider's wait at a stop: ``headways`` (exclusions, pairing per stop key across service
+  dates) and ``wait_cells`` (rider-time pieces at UTC hours, cells by stop key, source, day type and hour,
+  with day count, interval, percentiles, shares and histogram), each with a QA table
+  (specs/wait-time-distribution.md).
 - ``qa``: the QA columns, the per-stage row builder ``qa_rows`` and ``stage_totals``; imports nothing
   from ``cta`` (specs/qa-helper.md).
 - ``qa_baseline``: the fixture QA cases, ``diff_qa`` and the baseline file behind ``scripts/qa.py`` and

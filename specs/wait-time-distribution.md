@@ -1,6 +1,6 @@
 # Spec: Wait-time distribution at a stop, by day of the week and hour
 
-Status: draft
+Status: done (implemented 2026-12-07 on branch `claude/modest-brown-jjp1u8`; QA in `docs/2026-12-07-wait-time-fixture-qa.md`; notes at the end)
 Owner: Satoru  ·  Date: 2026-11-30; revised through 2026-12-07 (`git log specs/wait-time-distribution.md` has the history).  ·  TODO item: Phase 1, Next — "Wait-time distribution — `cta/waits.py`: the wait of a rider who turns up at a random time (38% to 78% above half the mean headway at the reference stops, `docs/2026-11-20-routes-8-65-66-first-results.md`) from the run-level reader ([ADR-011](DECISIONS.md)), in cells by stop key (route, direction, stop), day of the week plus holiday ([ADR-017](DECISIONS.md), [ADR-019](DECISIONS.md)) and Chicago hour, each with its day count and an interval on the mean wait instead of a size gate ([ADR-018](DECISIONS.md); route 65's July 2026 cells hold 3 or 4 days, daytime half-widths 0.9 to 3.0 min on weekdays, `docs/2026-12-01-route-65-wait-uncertainty.md`). Measured inputs: a wait is only as good as the run list, so each route starts where its rows under retired pids fall under 0.5% (`docs/2026-11-15-routes-8-65-66-run-level-qa.md`: route 65 is missing 5.08% to 7.50% of its rows every month to 2026-05 and none from 2026-07, route 66 2% to 3% to 2025-05 and none from 2025-07, route 8 under 0.5% throughout); archive days are held back until the event-day item (under Later) and the Foundation item on the 180 s cap land; arrivals at detour stops outside their window are already gone (`specs/mansueto-stop-validity.md`); a gap that spans an archive `known_gaps` window is not a headway; the Mansueto parquet fills every stop of a pattern for each trip (99.98% or more of each dominant pattern's runs have at least 90% of its stops), so short-turns are invisible there and waits near trip ends rest on extrapolated arrivals. Route 65's July 2026 waits carry recurring hour-long gaps, 12% to 14% of daytime rider time at its reference stops (item under Later). Reference points from gtfsrt-dashboard (`docs/2026-12-03-gtfsrt-dashboard-review.md`; moved here 2026-12-05 from the dropped Phase 3 excess-wait build), answered 2026-12-05: arrivals at a pattern's last stop leave (owner; a terminating bus carries no rider onward); its "same vehicle returning" is, on Mansueto days, mostly a trip carried twice around midnight (96% of the repeats; the adapter drops one copy, item under Later), and the rest, 0.08% of daytime headways, are two runs of one vehicle id that overlap in time, whether two buses sharing an id or misassigned imputations is not established, too few to act on, so no same-vehicle rule is adopted; waits are reported at every frequency, with the random-arrival assumption stated, since there is no schedule to test 15 minutes against ([ADR-016](DECISIONS.md)); no event-count gate ([ADR-018](DECISIONS.md)); its exclusion of headways over both an hour and 4 × scheduled does not carry over, and `MAX_HEADWAY_S` cuts only at end of service. Spec: specs/wait-time-distribution.md (draft)"
 Tags: `kind:spec source:mansueto source:archive stage:view topic:metrics`
 
@@ -375,3 +375,17 @@ way to `n_days` and an interval (ADR-018, amending ADR-017 point 5); the script 
 adapter, not here. On 2026-12-06: the additions to `cta/calendar.py` and `cta/qa_baseline.py` stay in this spec, not in a spec
 of their own. On 2026-12-07: dates of observance are `holiday` and a weekend holiday's own date keeps its weekday (ADR-019,
 amending ADR-017 point 2), and `cta_holidays` changes in this spec.
+
+## Implementation notes (2026-12-07)
+
+- Every count and the `525` cell of `test_waits_fixture_2025_12_02` were met as written; no number was corrected and no test
+  is xfail. The two `tests/test_calendar.py` assertions changed exactly as "Changed assertions" states.
+- QA rows: each function reports each of its stages for every route in its input, so a route whose arrivals all leave
+  (route 65 on the fixture) has a `headways` row with 0 in, 0 out; `wait_cells` reports only the routes of its input. Rows
+  are ordered by stage, then route.
+- `day_type` raises `ValueError` on a null date (unspecified; `wait_cells` never passes one).
+- Percentiles sweep each cell's piecewise-linear CDF in float seconds; a cumulative mass within 1e-9 of rider time of the
+  target counts as reaching it (`_CDF_TOLERANCE`), so a float rounding error cannot move a quantile across a flat stretch.
+- `headways` ignores columns beyond `WAIT_INPUT_COLUMNS`, so a whole run-level frame can be passed.
+- The 4 `no_rider_time` headways on the fixture are 0 s headways (two buses logged at the same second), not headways
+  outside the day.

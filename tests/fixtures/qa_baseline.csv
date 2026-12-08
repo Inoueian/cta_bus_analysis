@@ -132,3 +132,11 @@ mansueto_2025_10_14_routes8_65_66,4355,read,42,42,,0
 mansueto_2025_10_14_routes8_65_66,4355,dedup,42,42,,0
 mansueto_2025_10_14_routes8_65_66,4355,pattern_join,42,42,,0
 mansueto_2025_10_14_routes8_65_66,4355,order,42,42,,0
+waits_2025_12_02_routes8_65_66,65,wait_arrivals,9650,0,run_list_incomplete,9650
+waits_2025_12_02_routes8_65_66,66,wait_arrivals,25336,24937,last_stop_arrival,399
+waits_2025_12_02_routes8_65_66,8,wait_arrivals,22931,22694,last_stop_arrival,237
+waits_2025_12_02_routes8_65_66,65,headways,0,0,,0
+waits_2025_12_02_routes8_65_66,66,headways,24785,24777,service_break,8
+waits_2025_12_02_routes8_65_66,8,headways,22488,22282,service_break,206
+waits_2025_12_02_routes8_65_66,66,wait_cells,24777,24775,no_rider_time,2
+waits_2025_12_02_routes8_65_66,8,wait_cells,22282,22280,no_rider_time,2

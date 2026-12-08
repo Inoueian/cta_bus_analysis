@@ -10,6 +10,38 @@ Statuses:
 
 ---
 
+## ADR-020: pandas 3 only, pinned by major version
+Date: 2026-12-07
+Status: Accepted
+
+### Context
+
+`requirements.txt` and `pyproject.toml` asked for `pandas>=2.2`, so every fresh container and the CI job (`pip install -r
+requirements.txt`, Python 3.12) installs pandas 3 (3.0.5 since 2026-11-21), and no environment runs the suite under pandas 2.
+The code already depends on pandas 3 behaviour: string columns infer the `str` dtype and store `None` as NaN, so
+`cta.calendar`, `cta.stop_validity` and `specs/run-level-reader.md` build object columns on purpose, and `cta.archive`
+handles datetime units that are not always ns. The playbook gotcha "pandas 3 turns None into NaN in a string column" left
+pinning undecided. Without a pin, `/spec` had to define `str` in an Outputs schema as whatever `Series.astype(str)` gives under
+the installed pandas (`object` under 2, `StringDtype` under 3), and a test comparing against `pd.StringDtype()` fails under 3
+(that is `string`, missing as `pd.NA`). The owner proposed pinning in the review of PR #42.
+
+### Decision
+
+Require pandas 3: `pandas>=3.0,<4` in `requirements.txt` and in `pyproject.toml` `dependencies`, a major-version range as
+`duckdb>=2.0,<3` already is. `str` in a spec's Outputs schema means pandas 3's `str` dtype, what `Series.astype(str)` gives: a
+`StringDtype` that stores missing values as NaN, not `pd.StringDtype()`. Tests compare a string column's dtype with `"str"`. A
+column that must hold `None` is `object`, built explicitly.
+
+### Consequences
+
+Specs, skills and tests describe one dtype behaviour, not two. Bug-fix releases within 3.x still arrive; a 3.x release that
+moves a number shows in `/qa` against the committed baseline. A local environment on pandas 2 must upgrade
+(`pip install -r requirements.txt`); pandas 3 needs Python 3.11 or later, which `pyproject.toml` already requires. Moving to
+pandas 4 is a new ADR, with the suite and `/qa` run under it first. Fallback if a 3.x release breaks the suite: cap the range
+below that release until the code is fixed, and say so in the playbook gotcha.
+
+---
+
 ## ADR-019: A holiday is the date CTA runs the holiday schedule, so a weekend holiday counts on its observed weekday
 Date: 2026-12-07
 Status: Accepted (amends ADR-017; does not supersede it)

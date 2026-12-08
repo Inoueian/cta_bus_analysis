@@ -18,11 +18,52 @@ def test_cta_holidays_2026():
     hol = cal.cta_holidays(2026)
     assert hol[dt.date(2026, 1, 1)] == "New Year's Day"
     assert hol[dt.date(2026, 5, 25)] == "Memorial Day"
-    assert hol[dt.date(2026, 7, 4)] == "Independence Day"
+    assert hol[dt.date(2026, 7, 3)] == "Independence Day (observed)"  # ADR-019: Saturday 2026-07-04 is observed on the Friday
     assert hol[dt.date(2026, 9, 7)] == "Labor Day"
     assert hol[dt.date(2026, 11, 26)] == "Thanksgiving Day"
     assert hol[dt.date(2026, 12, 25)] == "Christmas Day"
     assert len(hol) == 6
+
+
+def test_day_types():
+    # specs/wait-time-distribution.md test_day_types (hand-built; cta.calendar.day_type and cta.calendar.cta_holidays)
+    # Pins: specs/wait-time-distribution.md Method 1.
+    week = ["2025-12-01", "2025-12-02", "2025-12-03", "2025-12-04", "2025-12-06", "2025-12-07"]
+    assert cal.day_type(pd.Series(week)).tolist() == ["Mon", "Tue", "Wed", "Thu", "Sat", "Sun"]
+
+    # Pins: specs/wait-time-distribution.md Method 1; ADR-017 point 2.
+    # Catches: taking the weekday before looking in cta_holidays.
+    assert cal.day_type(pd.Series(["2025-12-25"])).tolist() == ["holiday"]
+
+    # Pins: specs/wait-time-distribution.md Method 1; ADR-019 points 1 and 2.
+    # Catches: flagging a weekend holiday's own date (the list before ADR-019), or flagging both dates.
+    observed = ["2026-07-03", "2022-12-26", "2023-01-02"]
+    own = ["2026-07-04", "2022-12-25", "2023-01-01"]
+    assert cal.day_type(pd.Series(observed)).tolist() == ["holiday"] * 3
+    assert cal.day_type(pd.Series(own)).tolist() == ["Sat", "Sun", "Sun"]
+
+    # Pins: specs/wait-time-distribution.md Method 1; ADR-019 point 3.
+    # Catches: filing 2027-12-31 under 2028, where day_type of a 2027 date never looks.
+    h2026, h2027, h2028 = cal.cta_holidays(2026), cal.cta_holidays(2027), cal.cta_holidays(2028)
+    assert len(h2026) == 6
+    assert h2026[dt.date(2026, 7, 3)] == "Independence Day (observed)" and dt.date(2026, 7, 4) not in h2026
+    assert len(h2027) == 7
+    assert h2027[dt.date(2027, 7, 5)] == "Independence Day (observed)"
+    assert h2027[dt.date(2027, 12, 24)] == "Christmas Day (observed)"
+    assert h2027[dt.date(2027, 12, 31)] == "New Year's Day (observed)"
+    assert len(h2028) == 5 and dt.date(2028, 1, 1) not in h2028
+
+    # Pins: specs/wait-time-distribution.md Method 1 (datetime.date input, the input's index kept).
+    dates = week + ["2025-12-25"] + observed + own
+    expected = ["Mon", "Tue", "Wed", "Thu", "Sat", "Sun", "holiday", "holiday", "holiday", "holiday", "Sat", "Sun", "Sun"]
+    as_dates = pd.Series([dt.date.fromisoformat(d) for d in dates], index=range(10, 10 + len(dates)), dtype="object")
+    got = cal.day_type(as_dates)
+    assert got.tolist() == expected
+    assert got.index.tolist() == list(range(10, 10 + len(dates)))
+    assert cal.day_type(pd.Series(dates)).tolist() == expected
+
+    # Pins: specs/wait-time-distribution.md Method 1; Outputs.
+    assert cal.DAY_TYPES == ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")
 
 
 def test_known_gaps_are_tz_aware_utc_and_filtered_by_feed():
@@ -107,8 +148,8 @@ def test_coverage_days_qa():
 def test_calendar_flag_coverage_gap():
     index = json.loads(DAY_INDEX.read_text())
     flag = cal.calendar_flag
-    assert flag(pd.Series(["2026-07-27", "2026-07-28", "2026-07-04"]), source="mansueto").tolist() == [
-        "", cal.FLAG_COVERAGE_GAP, "holiday:Independence Day"
+    assert flag(pd.Series(["2026-07-27", "2026-07-28", "2026-07-03"]), source="mansueto").tolist() == [
+        "", cal.FLAG_COVERAGE_GAP, "holiday:Independence Day (observed)"
     ]
     assert flag(pd.Series(["2026-10-16"]), source="mansueto_raw").tolist() == ["coverage_gap"]
     assert flag(pd.Series(["2026-09-27", "2026-10-16"]), source="archive").tolist() == ["coverage_gap", ""]

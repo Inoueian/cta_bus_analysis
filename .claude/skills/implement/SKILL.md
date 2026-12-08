@@ -55,7 +55,11 @@ no case pins: implement it all the same, and name it in the report as untested.
    several specs. Run them; they must fail for the right reason (missing function, not import error).
 2. **Code.** In `cta/` if it exists, otherwise where CLAUDE.md's layout note says. Copy the shape of the prior-art module the spec names before designing a new one. Thresholds are named module constants with an evidence comment. Identifiers are strings; timestamps tz-aware UTC. DuckDB for anything over ~1M rows; return pandas at function boundaries.
 3. **QA table.** Every stage emits rows in, rows out and reason counts. A test asserts the reasons sum to the difference.
-4. **Run `python -m pytest -q`** for the whole suite, not just the new file. Fix what you broke.
+4. **Run `python -m pytest -q`** for the whole suite, not just the new file. Fix what you broke in the code,
+   not in an existing test. An existing assertion changes only when the spec's "Changed assertions" list names
+   it, and then exactly as listed; `git diff tests/` shows no other edit to an existing assertion. Any other
+   existing test that fails is a behaviour change the spec did not declare: stop and report it under "spec got
+   wrong".
    Then run `/qa` (`python scripts/qa.py`): a diff against the baseline is a behaviour change, recorded only
    when the spec's Thresholds table names it (`.claude/skills/qa/SKILL.md`), never for a refactor.
 5. **Script entry point** if the spec names one: thin argparse in `scripts/`, documents itself with `-h`.
@@ -97,10 +101,13 @@ grep -n '^Status:' specs/<slug>.md                     # must read done after st
 Then:
 
 1. TODO.md: close the item as `/todo` describes (Done, today's date, spec path, QA numbers). Flip the spec's status to `done` and add the commit or PR reference.
-2. If an implementation choice is one future work must respect, record it with `/adr`.
-3. If a durable data finding came up, record it with `/finding` (a dated `docs/` note for a measurement,
+2. Update the lines that describe this work as still to come ("nothing in `cta/` does it yet", "until Method N
+   lands"): the spec's Docs row lists them; also run `grep -rn 'specs/<slug>.md' docs/ TODO.md README.md cta/ scripts/`
+   and fix any it missed, naming those in the report. Done entries and dated notes are history: leave them.
+3. If an implementation choice is one future work must respect, record it with `/adr`.
+4. If a durable data finding came up, record it with `/finding` (a dated `docs/` note for a measurement,
    a `docs/playbook.md` entry for a gotcha or pattern).
-4. Commit on the working branch with a message that names the spec. Do not open a PR unless asked. The
+5. Commit on the working branch with a message that names the spec. Do not open a PR unless asked. The
    commit hook in `.claude/settings.json` re-runs pytest and refuses staged `data/` or `.env` paths; a
    blocked commit is a failed check to fix, not something to work around.
 
@@ -110,4 +117,4 @@ If the report would list more than two "spec got wrong" items, or the suite cann
 every plan row was attempted, stop there: say the spec needs an owner pass or a stronger model before
 more work, and do not keep iterating.
 
-In this order, briefly: assumptions made; the preparatory refactor commit, if any, with its pytest summary line and the local-day comparison or why there was none; files changed, naming any file outside the spec's Outputs table and why; the plan table with each row's state; the Method steps, thresholds and exclusions no case pins, named as untested; the QA table; test results (counts, any xfail and why, any assertion changed after it was first written); anything the spec got wrong or left open. Lead with failures if there are any.
+In this order, briefly: assumptions made; the preparatory refactor commit, if any, with its pytest summary line and the local-day comparison or why there was none; files changed, naming any file outside the spec's Outputs table and why; the plan table with each row's state; the Method steps, thresholds and exclusions no case pins, named as untested; the QA table; the time measured at the scale the spec's Method states, if it states one; test results (counts, any xfail and why, any assertion changed after it was first written, each existing assertion changed, checked against the spec's Changed assertions list); anything the spec got wrong or left open. Lead with failures if there are any.

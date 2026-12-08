@@ -8,8 +8,14 @@ keeps, on each service date, the rows of the one source ``primary_source`` names
 (ADR-011, specs/run-level-reader.md): two sources would put every bus in twice.
 
 Holiday list: CTA runs a Sunday schedule on the six holidays below (https://www.transitchicago.com/schedules/,
-quoted in docs/playbook.md, "Holidays and archive outages are flags, not drops"). CTA adds "and/or on their
-dates of observance"; only the holiday's own date is flagged here, and changing that is Rule 2.
+quoted in docs/playbook.md, "Holidays and archive outages are flags, not drops"), "and/or on their dates of
+observance". ``cta_holidays`` returns the dates CTA runs that schedule (ADR-019): a holiday's own date Monday to
+Friday, the Friday before a Saturday holiday and the Monday after a Sunday one, named "<holiday> (observed)"; the
+weekend date itself keeps its weekday (2026-07-04 is a Saturday, 2026-07-03 the holiday). Changing it is Rule 2.
+
+Day types (ADR-017, ADR-019): ``DAY_TYPES`` and ``day_type`` give each date its cell of the wait and travel-time
+distributions, ``holiday`` before the weekday. ``RETIRED_PID_FREE_FROM`` is the first service date per route from
+which no run is known missing under a retired pid (specs/wait-time-distribution.md).
 
 Source coverage: ``source_coverage`` declares which service dates each source covers, from the constants
 below (the archive's upper edge and whole-day gaps from a passed ``index``); ``calendar_flag(..., source=)``
@@ -74,6 +80,11 @@ _RAW_META_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})\.meta\.json$")
 
 KNOWN_GAP_COLUMNS = ["start", "end", "feeds", "note"]
 
+DAY_TYPE_HOLIDAY = "holiday"
+DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", DAY_TYPE_HOLIDAY)  # ADR-017 point 1: no days pooled; holiday before the weekday (ADR-019)
+OBSERVED_SUFFIX = " (observed)"  # ADR-019 point 3: a weekend holiday's moved date
+RETIRED_PID_FREE_FROM = {"65": "2026-07-01", "66": "2025-07-01"}  # first month with rows under retired pids < 0.5% (65: 1.55% in 2026-06; 66: 0.97% in 2025-06; route 8 <= 0.44% throughout, no cut): docs/2026-11-15-routes-8-65-66-run-level-qa.md; owner 2026-11-30
+
 
 def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
     """n-th (1-based) given weekday (Mon=0) of a month; n=-1 for the last one."""
@@ -86,8 +97,8 @@ def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
     return last - dt.timedelta(days=offset)
 
 
-def cta_holidays(year: int) -> dict[dt.date, str]:
-    """CTA Sunday-schedule holidays for a calendar year (observed on the day itself)."""
+def _holidays_on_own_date(year: int) -> dict[dt.date, str]:
+    """The six CTA Sunday-schedule holidays of ``year`` on their own dates."""
     return {
         dt.date(year, 1, 1): "New Year's Day",
         _nth_weekday(year, 5, 0, -1): "Memorial Day",
@@ -96,6 +107,50 @@ def cta_holidays(year: int) -> dict[dt.date, str]:
         _nth_weekday(year, 11, 3, 4): "Thanksgiving Day",
         dt.date(year, 12, 25): "Christmas Day",
     }
+
+
+def cta_holidays(year: int) -> dict[dt.date, str]:
+    """Dates in ``year`` on which CTA runs a holiday's Sunday schedule (ADR-019), in date order.
+
+    A holiday falling Monday to Friday is on its own date; one on a Saturday moves to the Friday before, one on a
+    Sunday to the Monday after, named ``"<holiday> (observed)"``. The weekend date itself is not listed: it keeps
+    its weekday (2026-07-04 ran Saturday service). Dates are those falling in ``year``, so ``cta_holidays(2027)``
+    holds 2027-12-31 for New Year's Day 2028, and ``cta_holidays(2028)`` has no 2028-01-01.
+    """
+    out: dict[dt.date, str] = {}
+    for y in (year, year + 1):  # only New Year's Day of year + 1 can move back into year
+        for day, name in _holidays_on_own_date(y).items():
+            if day.weekday() == 5:
+                day, name = day - dt.timedelta(days=1), name + OBSERVED_SUFFIX
+            elif day.weekday() == 6:
+                day, name = day + dt.timedelta(days=1), name + OBSERVED_SUFFIX
+            if day.year == year:
+                out[day] = name
+    return dict(sorted(out.items()))
+
+
+def day_type(dates) -> pd.Series:
+    """Day type of each date (``DAY_TYPES``): ``holiday`` when ``cta_holidays`` of its year holds it, else ``Mon`` to ``Sun``.
+
+    ``dates`` is a Series (its index is kept) or a list of ISO date strings, ``datetime.date`` values or Timestamps,
+    as ``calendar_flag`` takes ``service_date``. A weekend holiday's own date keeps its weekday (ADR-019 point 2).
+    A null date raises ``ValueError``.
+    """
+    values = dates if isinstance(dates, pd.Series) else pd.Series(list(dates), dtype="object")
+    holidays: dict[int, dict[dt.date, str]] = {}
+    cache: dict[str, str] = {}
+    out: list[str] = []
+    for value in values:
+        if pd.isna(value):
+            raise ValueError("day_type needs a date on every row")
+        key = str(value)[:10]
+        if key not in cache:
+            day = dt.date.fromisoformat(key)
+            if day.year not in holidays:
+                holidays[day.year] = cta_holidays(day.year)
+            cache[key] = DAY_TYPE_HOLIDAY if day in holidays[day.year] else DAY_TYPES[day.weekday()]
+        out.append(cache[key])
+    return pd.Series(out, index=values.index, dtype="object").astype(str)
 
 
 def known_gaps(index: dict | None, feed: str = "bus") -> pd.DataFrame:
