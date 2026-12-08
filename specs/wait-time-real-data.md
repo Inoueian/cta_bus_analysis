@@ -1,6 +1,6 @@
 # Spec: Wait-time script and the first read of the real view
 
-Status: draft
+Status: ready
 Owner: Satoru  ·  Date: 2026-12-01 (split from `specs/wait-time-distribution.md`); revised through 2026-12-08 (`git log specs/wait-time-real-data.md` has the history).  ·  TODO item: Phase 1, Next — "Wait-time script and the first read of the real view"
 Tags: `kind:spec source:mansueto stage:view topic:metrics topic:qa-table`
 
