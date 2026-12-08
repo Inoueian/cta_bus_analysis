@@ -25,11 +25,11 @@ on route 65, `docs/2026-12-01-route-65-wait-uncertainty.md`).
 
 | Output | Path / function | Schema | Grain |
 |---|---|---|---|
-| Script | `scripts/route_waits.py --root data/route_run_level --routes 8 65 66 --start --end --out <dir> [--hours 6-20] [--index <pinned manifest>] [--pattern-cache data/cta_api_cache]`, `--out` required; `main(argv)` | `cells.parquet` (`WAIT_CELL_COLUMNS`, dtypes as `cta.waits.wait_cells`), `histogram.parquet` (`WAIT_HISTOGRAM_COLUMNS`, same), `qa.csv` (`WAIT_QA_COLUMNS`), read back with `pd.read_csv(path, dtype={"route": "str", "stage": "str", "rows_in": "int64", "rows_out": "int64", "reason": "str", "count": "int64"})`: without it route `8` comes back `int64`, and a header-only file comes back `object` | cells and histogram: as `cta.waits`, routes in `--routes` order, each route's rows in `wait_cells`'s order. QA: per route in `--routes` order, the stages `primary_source`, `wait_arrivals`, `headways`, `wait_cells` in that order, each with `cta.qa.qa_rows`'s rows (one per non-zero reason, one null-reason row when nothing dropped). A route gets a stage's rows only when the `cta` function that emits the stage is given a row for that route (`read_run_level` emits `primary_source`; `headways` emits `wait_arrivals` and `headways`; `wait_cells` emits `wait_cells`): no row in the padded window, no QA row at all; every row dropped by the reader, only `primary_source`; no kept arrival, `wait_arrivals` and a 0-in, 0-out `headways`, no `wait_cells`. Counts include the padded days (Method 2), so `wait_cells` counts their headways as `no_rider_time` |
-| Notebook | `notebooks/routes_8_65_66_waits.ipynb`, Findings cell | — | — |
-| Note | `docs/<date>-routes-8-65-66-waits.md` (`/finding`) | — | — |
-| Pinned estimate | `specs/run-level-reader.md` Method 2: the ~1.3M `primary_source_absent` rows replaced by the measured count | — | — |
-| Docs | `specs/run-level-reader.md` notes at the end, "Not yet run on real data: the ~1.3M raw rows…" (the measured count, and this note); `specs/wait-time-distribution.md` Method, "the caller splits anything larger" (the caller raises over `MAX_WINDOW_DAYS` instead); the TODO.md item (`/todo` closes it) | — | — |
+| Script | `scripts/route_waits.py --routes 8 65 66 --start --end --out <dir> [--root data/route_run_level] [--hours 6-20] [--index <pinned manifest>] [--pattern-cache data/cta_api_cache]`; `--routes`, `--start`, `--end` and `--out` are required, `--root` defaults to `data/route_run_level` (`scripts/route_run_level.py`'s `DEFAULT_OUT_DIR`) and `--pattern-cache` to `data/cta_api_cache`, neither default pinned by a case (both name the gitignored `data/`); `main(argv)` | `cells.parquet` (`WAIT_CELL_COLUMNS`, dtypes as `cta.waits.wait_cells`), `histogram.parquet` (`WAIT_HISTOGRAM_COLUMNS`, same), `qa.csv` (`WAIT_QA_COLUMNS`), read back with `pd.read_csv(path, dtype={"route": "str", "stage": "str", "rows_in": "int64", "rows_out": "int64", "reason": "str", "count": "int64"})`: without it route `8` comes back `int64`, and a header-only file comes back `object` | cells and histogram: as `cta.waits`, routes in `--routes` order, each route's rows in `wait_cells`'s order. QA: per route in `--routes` order, the stages `primary_source`, `wait_arrivals`, `headways`, `wait_cells` in that order, each with `cta.qa.qa_rows`'s rows (one per non-zero reason, one null-reason row when nothing dropped). A route gets a stage's rows only when the `cta` function that emits the stage is given a row for that route (`read_run_level` emits `primary_source`; `headways` emits `wait_arrivals` and `headways`; `wait_cells` emits `wait_cells`): no row in the padded window, no QA row at all; every row dropped by the reader, only `primary_source`; no kept arrival, `wait_arrivals` and a 0-in, 0-out `headways`, no `wait_cells`. Counts include the padded days (Method 2), so `wait_cells` counts their headways as `no_rider_time` |
+| Notebook | `notebooks/routes_8_65_66_waits.ipynb`, Findings cell (the owner's run, Order of work) | — | — |
+| Note | `docs/<date>-routes-8-65-66-waits.md` (`/finding`; the owner's run) | — | — |
+| Pinned estimate | `specs/run-level-reader.md` Method 2: the ~1.3M `primary_source_absent` rows replaced by the measured count (the owner's run) | — | — |
+| Docs | by `/implement`: `specs/wait-time-distribution.md` Method, "the caller splits anything larger" (the caller raises over `MAX_WINDOW_DAYS` instead). By the owner, after Methods 6 and 7: `specs/run-level-reader.md` notes at the end, "Not yet run on real data: the ~1.3M raw rows…" (the measured count, and this note); the TODO.md item (`/todo` closes it) and this spec's Status | — | — |
 
 ## Method
 
@@ -40,6 +40,13 @@ that ends in an `assert`); `tests/test_run_level_reader.py` `test_read_run_level
 `tmp_path`).
 
 Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook and the note, run once on `data/`.
+
+Order of work (owner, 2026-12-08). `/implement` builds Methods 1 to 5, that is `scripts/route_waits.py` and
+`tests/test_route_waits.py`, and the Docs row's `specs/wait-time-distribution.md` line: it does not touch notebooks, and
+`data/` is local. The owner runs Methods 6 and 7 on `data/` once the script has landed: the notebook, the note, the measured
+count pinned in `specs/run-level-reader.md` and its "Not yet run on real data" line. Until then `/implement` does not close
+the TODO.md item or flip Status to `done`, and says in its report that Methods 6 and 7 remain; the owner does both (`/todo`)
+after the Findings cell and the note exist.
 
 1. **Window.** Raise `ValueError` before reading or creating anything when `--start` to `--end`, both inclusive, spans more
    than `MAX_WINDOW_DAYS` days, or `--end` is before `--start`: whole-history runs need a chunking this spec does not define.
@@ -72,10 +79,11 @@ Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook an
    days), whereas a pinned index would hand whole-day archive gaps back to the raw CSVs and move the count.
    - (a) the reader's QA over the whole root, which pins the ~1.3M of `specs/run-level-reader.md` Method 2: one
      `read_run_level(root, routes=[route], start=, end=, columns=["route"])` call per route and calendar year the root
-     holds, the QA tables summed with `cta.qa.stage_totals(qa, by=["route"], call_keys=["route", "year"])` (exact: the
-     reader labels each route, service date and source on its own); never one whole-root read (the windowed Mansueto view
-     is 69,673,421 rows, playbook "Read the run-level view for an analysis"). Say whether the root holds a
-     `source=archive/` folder. Budget: under 10 minutes for all of (a) (estimate);
+     holds (`start` and `end` the year's 1 January and 31 December), each call's QA given a `year` column, the QA tables
+     summed with `cta.qa.stage_totals(qa, by=["route"], call_keys=["route", "year"])` (exact: the reader labels each
+     route, service date and source on its own); never one whole-root read (the windowed Mansueto view is 69,673,421
+     rows, playbook "Read the run-level view for an analysis"). Say whether the root holds a `source=archive/` folder.
+     Budget: under 10 minutes for all of (a) (estimate);
    - (b) the first results' wait table (Mon to Thu, `DAYTIME_HOURS`, `FIRST_RESULTS_WINDOWS`, its reference stops) pooled
      from the four day cells: mean = Σ `rider_s` × `mean_wait_s` / Σ `rider_s`, even = Σ `rider_s` ÷ Σ(`rider_s` /
      `even_wait_s`), riders waiting over 15 min = Σ `rider_s` × `share_over_15_min` / Σ `rider_s`, exact because all three
@@ -106,11 +114,12 @@ Methods 1 to 5 are `scripts/route_waits.py`; Methods 6 and 7 are the notebook an
      - a cell's dates, here and in (f), are those with rider time in it, as `cta.waits` counts `n_days`. A set of n
        dates has mean R = ΣM / Σx and standard error se = √(n / (n − 1) · Σ(M_d − R · x_d)²) / Σx, the formula of
        `cta.waits` Method 7 without its t-quantile. First `assert` that these sums give the cells of
-       `scripts/route_waits.py` run over `COMPARISON_WINDOW` without `--hours` (`cells.parquet`) within 1e-6 s: `n_days`
-       as n, `mean_wait_s` as R, `mean_wait_hi_s` as R + t · se and `mean_wait_lo_s` as R − t · se floored at 0, t at
-       `WAIT_INTERVAL_LEVEL` with n − 1 degrees of freedom. Where n is 1 the bounds are NaN (ADR-018 point 1) and the
-       assert checks that instead, since the formula divides by zero there (a cell of the two holiday dates, or of a thin
-       night hour, can hold one date);
+       `scripts/route_waits.py` run over `COMPARISON_WINDOW` without `--hours` (`cells.parquet`), every cell and the
+       `holiday` ones too (their two dates belong to no weekday below, but the script's cells hold them), within 1e-6 s:
+       `n_days` as n, `mean_wait_s` as R, `mean_wait_hi_s` as R + t · se and `mean_wait_lo_s` as R − t · se floored at
+       0, t at `WAIT_INTERVAL_LEVEL` with n − 1 degrees of freedom. Where n is 1 the bounds are NaN (ADR-018 point 1) and
+       the assert checks that instead, since the formula divides by zero there (a cell of the two holiday dates, or of a
+       thin night hour, can hold one date);
      - split each weekday's dates in the window by the parity of their ISO week number;
      - floor: per weekday Mon to Fri, its odd weeks against its even weeks. Pair A, B (the six Mon to Thu pairs, and the
        four Fri pairs, which show beside the floor how a weekday the first results kept apart compares): A's odd weeks
@@ -182,7 +191,7 @@ published exclusion.
 | `REPRODUCE_TOLERANCE_MIN` | 0.1 | a mean or even wait within 0.1 min is the first results' number at its one decimal. `cta.waits` differs from them in three ways, any of which can move a number: it clips headways at 06:00 and 20:00 (the first results counted a headway whole by its midpoint's hour), drops arrivals at a pattern's last stop (`last_stop_arrival`; they kept them) and takes the day type from the rider's date (they took `service_date`). Their input differs too: they read each reference stop alone from the parquet through `cta.mansueto.clean_trips`, so its run-order check (`nonmonotone_time`) saw one stop where the view's sees the whole pattern, and they paired headways only within a `service_date`, which moves late-evening and overnight headways (playbook "Mansueto run ids date some late-evening runs to the next day"). Stop windows cannot move them: none of the six reference stops has one (`notebooks/routes_8_65_66_stop_validity.json`, checked 2026-12-08). Route 65 measured: equal at one decimal (`docs/2026-12-01-route-65-wait-uncertainty.md`); routes 8 and 66 an estimate | a looser tolerance hides a method change; a failed assert is explained, not loosened |
 | `FIRST_RESULTS_WINDOWS` | routes 8 and 66: 2026-05-01 to 2026-07-27; route 65: 2026-07-01 to 2026-07-27 | the first results' wait windows, copied from its `WAIT_WINDOWS` (`notebooks/routes_8_65_66_first_results.ipynb` cell 1) | another window is not a reproduction |
 | `YEAR_APART_WINDOWS` | route 8: 2025-05-01 to 2025-07-27 against 2026-05-01 to 2026-07-27; route 66: 2025-07-01 to 2025-07-27 against 2026-07-01 to 2026-07-27 | the first results' year-apart windows, copied from its `WAIT_COMPARE` (same cell): route 8 under 0.5% retired-pid rows in 2025, route 66 none from 2025-07 | as above |
-| `COMPARISON_WINDOW` | 2026-03-23 to 2026-07-27 | the shortest window from a Monday to the Mansueto edge in which each weekday's odd and even ISO weeks hold `MIN_DAYS_FOR_COMPARISON` dates (owner, 2026-12-08): Mon 10 and 8, Tue to Thu 9 and 9, Fri 8 and 9 (2026-05-25 and 2026-07-03 are `holiday`; counted with `cta.calendar.day_type`); 18 of each weekday Mon to Thu, 17 Fri. After both routes' `RETIRED_PID_FREE_FROM` (route 66 2025-07-01; route 8 none, under 0.5% retired-pid rows throughout) and inside the first results' "during" (2025-09-29 to 2026-07-27). The first results' 2026-05-01 start gives Mondays 7 and 5 | a later start leaves a half under 8 dates; an earlier one adds dates and mixes more months (route 65 note), which alternate weeks spread over both halves |
+| `COMPARISON_WINDOW` | 2026-03-23 to 2026-07-27 | the shortest window from a Monday to the Mansueto edge in which each weekday's odd and even ISO weeks hold `MIN_DAYS_FOR_COMPARISON` dates (owner, 2026-12-08): Mon 10 and 8, Tue to Thu 9 and 9, Fri 8 and 9 (2026-05-25 and 2026-07-03 are `holiday`; counted with `cta.calendar.day_type`); 18 of each weekday Mon to Thu, 17 Fri. After both routes' `RETIRED_PID_FREE_FROM` (route 66 2025-07-01; route 8 none, under 0.5% retired-pid rows throughout) and inside the first results' "during" (2025-09-29 to 2026-07-27). No stop window starts or ends in it, so no cell loses dates to one: the latest `valid_from` is 2025-11-25, the latest `not_served` interval ends 2025-11-22, the latest dropped run is 2025-11-24 (`notebooks/routes_8_65_66_stop_validity.json`, checked 2026-12-08). The first results' 2026-05-01 start gives Mondays 7 and 5 | a later start leaves a half under 8 dates; an earlier one adds dates and mixes more months (route 65 note), which alternate weeks spread over both halves |
 | `MIN_DAYS_FOR_COMPARISON` | 8 | route 65 note: from 8 days the interval covers the 15-day value in 96% of draws, and 95% even among draws a 25% width rule keeps (70% at 3 days, 79% at 4): a count of days has no selection by luck (ADR-018 point 3) | at 6 days, 93% and 90% |
 | `Z_FLAG` | 2 | a difference over 2 standard errors, counted for the pairs and for the floor alike: if the se were exact, 4.6% of alike cells for a normal and 6.3% for a t with 16 degrees of freedom (two 9-date halves); the floor measures the share the real intervals give | descriptive only; the shares move with it, the pair's and the floor's together |
 | `WIDTH_RULE_CHECK` | 0.25 | the rule the route 65 note tested, repeated so the two notes compare | descriptive only |
