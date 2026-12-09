@@ -10,6 +10,69 @@ Statuses:
 
 ---
 
+## ADR-021: Rider waits pool Tuesday, Wednesday and Thursday into one day type; Monday and Friday stay their own
+Date: 2026-12-09
+Status: Proposed (amends ADR-017 point 4; does not supersede it)
+
+### Context
+
+ADR-017 point 4 keeps every day type unpooled until a measurement shows the pooled days alike, and names
+`specs/wait-time-real-data.md` Method 6 (e) as the first. It ran on 2026-12-08 (`docs/2026-12-08-routes-8-65-66-waits.md`).
+On routes 8 and 66, 2026-03-23 to 2026-07-27, 06:00 to 19:59: Tue–Wed flags as often as the odd-against-even-week floor
+(3.5% to 6.9% of stop-hour cells against 3.0% to 7.1%), Tue–Thu and Wed–Thu 1.3 to 3.8 times it on route 8, and
+the Monday pairs with Wed and Thu (10.1% to 21.2%) and the Friday pairs (7.2% to 21.2%) more. The note adds two readings
+of the same runs. First, Monday differs by a shift: pooled over stops its mean wait is 2% to 12% below Tue and Wed in
+both windows measured (2026-03-23 to 07-27 Mansueto, 2026-08-13 to 09-27 raw CSVs), lower at 91% to 100% of stops,
+while the even-spacing wait barely moves; Friday differs by route and season (about equal to Tue to Thu on route 65,
++11% to +16% per cell on route 8 in late summer). Second, the true spread among the days of a pool, estimated per cell as
+var(R_d) − mean(se_d²), against one weekday's noise: for Tue to Thu it is 0% on route 66 and 3.6% to 3.9% on route 8
+against noise of 4.9% to 6.2% (daytime stop-hours, 17 or 18 days a weekday), so a pooled value estimates a weekday's
+mean better than the weekday's own cell in 9 of 10 direction-windows (error 3.2% to 4.3% against 4.9% to 6.2% in the
+Mansueto window), and at the service edges too (5.8% to 10.3% against 7.8% to 12.0%). Adding Monday raises route 66's
+spread to 5.6% to 7.5%; adding Friday raises routes 8 and 66's to 3.5% to 7.9%. The exception is route 8 southbound in
+the raw-CSV window, where Tuesday sits below Wednesday and Thursday (6.97 min against 7.55 and 7.64, 6 Tuesdays) and the
+pool is worse than the day. A pool's bias is outside its interval, which covers the sampling of days only (ADR-018
+point 4), so a day that differs by a shift is not pooled even where the arithmetic is close. Pooling stored day cells
+gives a pool's mean, even-spacing wait and histogram shares exactly (ADR-017 consequences) but not its interval, which
+needs per-date sums (ADR-018 point 1).
+
+### Decision
+
+1. For rider waits, a ninth day type `Tue-Thu` holds the dates whose `cta.calendar.day_type` is `Tue`, `Wed` or `Thu`
+   (a holiday is in none of them). `cta.waits.wait_cells` computes its cells from those dates' headway pieces, as for a
+   day type, so each `Tue-Thu` cell carries `n_days` and the day-level interval of ADR-018 point 1. The pool's day list
+   lives in `cta/calendar.py` beside `DAY_TYPES`, never inline.
+2. The app shows waits by `Mon`, `Tue-Thu`, `Fri`, `Sat`, `Sun` and `holiday`, at every hour. The `Tue`, `Wed` and `Thu`
+   cells stay computed and stored for QA and re-tests, and are not shown.
+3. Monday and Friday are pooled with nothing, each other included. One rule holds for every route; no route gets its own
+   pool (route 65's Friday, alike in one window, is not acted on).
+4. Scope: rider waits only. Travel times keep ADR-017 point 4 until their spec repeats Method 6 (e) and the spread
+   measurement on travel times. The DLSD and Michigan Ave slices stay as ADR-017 leaves them.
+5. Re-test on the archive: once the archive half of the run-level view holds at least 8 dates in each ISO-week parity half
+   of every weekday (`MIN_DAYS_FOR_COMPARISON`): 16 weeks plus those that Thanksgiving, Christmas and New Year's Day take
+   from Thursdays and Fridays, so late January 2027 at the earliest from 2026-09-28, gaps aside), rerun Method 6 (e) and the
+   note's spread table on archive arrivals for routes 8, 65 and 66, daytime and edges, and record them with `/finding`.
+   Route 8 southbound's Tuesday is the case to watch.
+
+### Consequences
+
+A `Tue-Thu` cell holds three times a weekday's days. Route 65, which has 3 or 4 days a weekday from 2026-07-01
+(`RETIRED_PID_FREE_FROM`), gets 9 to 12, past the 6 and 8 days at which its interval covered 93% and 96%
+(`docs/2026-12-01-route-65-wait-uncertainty.md`) instead of 90% at 3 or 4; on routes 8 and 66 the typical error of a
+Tue-to-Thu value falls by 0.7 to 2.6 points in a three-month window. Monday's shorter waits and Friday's longer ones on
+routes 8 and 66 show instead of being averaged in. The risk accepted is a true spread of up to about 4% in daytime
+(route 8) and 9% at the edges, folded into one value that its interval does not cover; displays say the cell pools three
+weekdays. Route 8 southbound's late-summer Tuesday, where the pool did worse than the day, is accepted pending the
+re-test. The evidence is two routes tested formally and one described, March to September 2026, on imputed arrivals
+(Mansueto's, and ours from 300 s positions), with event days unflagged and Mansueto's midnight duplicates in the edge
+hours. To maintain: `specs/wait-time-distribution.md` (the ninth day type in cells and histograms, and how the QA counts
+a headway piece that enters both a day cell and the pool), `cta.waits`, `cta.calendar` and their tests and `/qa` case;
+the Phase 2 serving item counts six shown day types for waits, from nine computed. Fallback: if the re-test shows a
+pooled weekday apart from the others beyond its noise, a new ADR narrows the pool to the days that are not, or returns
+waits to day cells; the day cells stay computed, so serving changes without new data.
+
+---
+
 ## ADR-020: pandas 3 only, pinned by major version
 Date: 2026-12-07
 Status: Accepted
