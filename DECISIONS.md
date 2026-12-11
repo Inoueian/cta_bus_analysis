@@ -10,8 +10,8 @@ Statuses:
 
 ---
 
-## ADR-021: Rider waits pool Tuesday, Wednesday and Thursday into one day type; Monday and Friday stay their own
-Date: 2026-12-09
+## ADR-021: Rider waits pool Tuesday, Wednesday and Thursday from stored day cells; Monday and Friday stay their own
+Date: 2026-12-09, revised 2026-12-11
 Status: Proposed (amends ADR-017 point 4; does not supersede it)
 
 ### Context
@@ -33,21 +33,35 @@ spread to 5.6% to 7.5%; adding Friday raises routes 8 and 66's to 3.5% to 7.9%. 
 the raw-CSV window, where Tuesday sits below Wednesday and Thursday (6.97 min against 7.55 and 7.64, 6 Tuesdays) and the
 pool is worse than the day. A pool's bias is outside its interval, which covers the sampling of days only (ADR-018
 point 4), so a day that differs by a shift is not pooled even where the arithmetic is close. Pooling stored day cells
-gives a pool's mean, even-spacing wait and histogram shares exactly (ADR-017 consequences) but not its interval, which
-needs per-date sums (ADR-018 point 1).
+gives a pool's mean, even-spacing wait and histogram shares exactly (ADR-017 consequences); with three centered sums per
+cell over its dates it gives the ADR-018 interval exactly too, and quantiles from the pooled 60 s histogram land within
+6.24 s in daytime (`docs/2026-12-11-pooled-wait-cells.md`: 8,006 Tue to Thu cells of routes 8 and 66, pooled from
+stored cells against computed from headway pieces, within 2e-12 s). Other pools wait on the same arithmetic: the wait
+and travel-time profile items (TODO.md) keep a weekday pool to their reports until ADR-017 point 4 is settled, and the
+Phase 2 view compares day types with any pool adopted.
 
 ### Decision
 
-1. For rider waits, a ninth day type `Tue-Thu` holds the dates whose `cta.calendar.day_type` is `Tue`, `Wed` or `Thu`
-   (a holiday is in none of them). `cta.waits.wait_cells` computes its cells from those dates' headway pieces, as for a
-   day type, so each `Tue-Thu` cell carries `n_days` and the day-level interval of ADR-018 point 1. The pool's day list
+1. For rider waits, `Tue-Thu` is a pool of the stored `Tue`, `Wed` and `Thu` cells, not a day type: a date keeps its
+   one `cta.calendar.day_type` (ADR-017 points 1 and 2), no headway piece enters two cells, and
+   `cta.waits.wait_cells` keeps computing the eight day types. Each wait cell also stores three sums over its dates d,
+   with x_d the date's rider time, M_d its rider-time-weighted wait and R the cell's `mean_wait_s`:
+   Σ(M_d − R·x_d)², Σx_d² and Σx_d·(M_d − R·x_d). One pooling function in `cta.waits` builds a pool's cells from
+   stored cells: `n_days`, `n_headways` and rider time summed; mean, even-spacing wait and shares weighted by rider
+   time; the ADR-018 interval from the sums; quantiles and histogram from the members' histograms summed in rider time.
+   It pools only cells with the same stop key, source and hour range over disjoint dates and refuses any other: across
+   stops or hours the sums miss same-date cross-products, and such a pool needs per-date rows. The pool's day list
    lives in `cta/calendar.py` beside `DAY_TYPES`, never inline.
 2. The app shows waits by `Mon`, `Tue-Thu`, `Fri`, `Sat`, `Sun` and `holiday`, at every hour. The `Tue`, `Wed` and `Thu`
-   cells stay computed and stored for QA and re-tests, and are not shown.
+   cells stay stored, as the data the pool is built from, for QA and re-tests, and are not shown. Whether pool cells are
+   stored beside them or built when served is the Phase 2 serving item's choice; the numbers are the same.
 3. Monday and Friday are pooled with nothing, each other included. One rule holds for every route; no route gets its own
    pool (route 65's Friday, alike in one window, is not acted on).
-4. Scope: rider waits only. Travel times keep ADR-017 point 4 until their spec repeats Method 6 (e) and the spread
-   measurement on travel times. The DLSD and Michigan Ave slices stay as ADR-017 leaves them.
+4. Scope: rider waits only. Travel times keep ADR-017 point 4 until the travel-time method item (TODO.md, its question 7)
+   measures them with Method 6 (e) and the spread measurement of `docs/2026-12-08-routes-8-65-66-waits.md`, Monday and
+   Tue to Thu tested apart, since the waits result splits there. How travel-time cells pool is that item's question 2:
+   the sums here serve the ratio mean of a wait, not a median. The DLSD and Michigan Ave slices stay as ADR-017 leaves
+   them.
 5. Re-test on the archive: once the archive half of the run-level view holds at least 8 dates in each ISO-week parity half
    of every weekday (`MIN_DAYS_FOR_COMPARISON`): 16 weeks plus those that Thanksgiving, Christmas and New Year's Day take
    from Thursdays and Fridays, so late January 2027 at the earliest from 2026-09-28, gaps aside), rerun Method 6 (e) and the
@@ -65,11 +79,17 @@ routes 8 and 66 show instead of being averaged in. The risk accepted is a true s
 weekdays. Route 8 southbound's late-summer Tuesday, where the pool did worse than the day, is accepted pending the
 re-test. The evidence is two routes tested formally and one described, March to September 2026, on imputed arrivals
 (Mansueto's, and ours from 300 s positions), with event days unflagged and Mansueto's midnight duplicates in the edge
-hours. To maintain: `specs/wait-time-distribution.md` (the ninth day type in cells and histograms, and how the QA counts
-a headway piece that enters both a day cell and the pool), `cta.waits`, `cta.calendar` and their tests and `/qa` case;
-the Phase 2 serving item counts six shown day types for waits, from nine computed. Fallback: if the re-test shows a
+hours. Building the pool from stored cells costs three float columns per wait cell and one pooling step, and gives the
+numbers a pool computed from headway pieces gives, so the error and coverage figures above stand; the exception is a
+pool's quantiles, read from the pooled 60 s histogram, within one bin of the whole pool's (6.24 s in daytime). The same
+function serves the weekday pool the wait-profile item keeps to its report and the Phase 2 comparison view, for any
+union of day types or of windows over disjoint dates; it gives no interval to a mean over stops or hours. To maintain: a
+spec for the three columns and the pooling function, whose acceptance test is the note's comparison;
+`specs/wait-time-distribution.md`'s cell schema; `cta.waits`, `cta.calendar` and their tests and `/qa` case (cells in,
+pool cells out, pool cells missing a member day type: 169 of 8,006 in the note's window, all 01:00 to 04:59); the Phase 2
+serving item counts six shown day types for waits, from eight computed and one pool. Fallback: if the re-test shows a
 pooled weekday apart from the others beyond its noise, a new ADR narrows the pool to the days that are not, or returns
-waits to day cells; the day cells stay computed, so serving changes without new data.
+waits to day cells; either is an edit of the pool's day list in `cta/calendar.py`, with no recompute, interval included.
 
 ---
 
