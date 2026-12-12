@@ -10,6 +10,40 @@ Statuses:
 
 ---
 
+## ADR-022: The wait interval's measured coverage on routes 8 and 66 holds the interval as it is
+Date: 2026-12-12
+Status: Proposed (amends ADR-018 point 4; does not supersede it)
+
+### Context
+
+ADR-018 point 4 has notes and displays state the interval's measured coverage at few days, and quotes route 65's (about 90% at
+3 or 4 days over 06:00 to 19:59, 84% at the service edges, `docs/2026-12-05-route-65-interval-edge-hours.md`). Its
+Consequences left a check to `specs/wait-time-real-data.md`: repeat the coverage measurement on routes 8 and 66, where days
+are plenty, and change the interval if coverage is well below the level at the day counts the app will show. That check ran on
+2026-12-08 (Method 6 (f), `docs/2026-12-08-routes-8-65-66-waits.md`; Mon to Fri pooled, 150 draws of k days per cell, seed 1,
+against cells with rider time on all 17 or 18 of the weekday's dates in 2026-03-23 to 2026-07-27): over 06:00 to 19:59,
+92.5% to 93.7% at 3 or 4 days and 95.1% to 96.0% at 8; at the service edges, 86.7% to 89.7% at 3 or 4 days and 90.9% to
+92.2% at 8. A 4-day subset holds 22.5% of its reference days against route 65's 27%, so overlap flatters these figures less.
+The weakest weekday is Thursday at the edges, 81.6% to 88.8%.
+
+### Decision
+
+1. Notes and displays that state the interval's coverage (ADR-018 point 4) quote both measurements: route 65's (about 90% at
+   3 or 4 days over 06:00 to 19:59, 84% at the service edges) and routes 8 and 66's (about 93% and 87% to 90% at 3 or 4 days;
+   95% to 96% and 91% to 92% at 8), each with its note.
+2. ADR-018's fallback is not triggered: coverage at 3 or 4 days is a few points under the 95% level in daytime and about
+   5 to 8 points under at the edges, not "well below". The interval stays the t-interval of `specs/wait-time-distribution.md`
+   Method 7; no variance borrowed across cells and no bootstrap.
+
+### Consequences
+
+The check ADR-018 left open is closed, and a display has two measured routes to cite instead of one. The edge-hour shortfall
+is accepted, and it carries Mansueto's midnight duplicates (TODO.md Later) and is weakest on Thursdays; a display that shows
+few-day edge cells says the interval there covers less than its level. Fallback: if the archive or a Phase 2 route measures
+coverage well below these at the day counts the app shows, a new ADR changes the interval as ADR-018 describes.
+
+---
+
 ## ADR-021: Rider waits pool Tuesday, Wednesday and Thursday from stored day cells; Monday and Friday stay their own
 Date: 2026-12-09, revised 2026-12-11
 Status: Proposed (amends ADR-017 point 4; does not supersede it)
