@@ -43,7 +43,7 @@ to 7, measured in `docs/2026-12-01-route-65-wait-uncertainty.md`); `notebooks/ro
 `tests/test_views_mansueto.py` `_build`.
 
 Use pandas inside and at the boundary: a call covers one route and a few months (route 65, 2026-04-27 to 2026-07-27, is
-840,744 arrivals), and the caller splits anything larger (`specs/wait-time-real-data.md`).
+840,744 arrivals), and the caller raises over `MAX_WINDOW_DAYS` instead of splitting (`scripts/route_waits.py`, `specs/wait-time-real-data.md`).
 
 1. **Day type.** Add `DAY_TYPES`, `day_type(dates)` and `RETIRED_PID_FREE_FROM` (Thresholds) to `cta/calendar.py`, and
    change `cta_holidays(year)` to return the dates CTA runs a holiday's Sunday schedule (ADR-019; Thresholds): each of the six

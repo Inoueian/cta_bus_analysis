@@ -48,7 +48,8 @@ Prior art to copy: `cta/calendar.py` `coverage_days` (declared coverage per date
    `primary_source_absent` (the primary source has no rows for that route and date, so an ingestion hole shows
    instead of being filled); otherwise `not_primary_source`, which means another source is primary for that service
    date, not that a copy of the row was kept (step 6). Reasons sum to `rows_in − rows_out` per route. Until the
-   archive half lands, the raw rows of the 25 overlap days (25 of 71 raw days, ~1.3M of 3,631,433 rows; estimate)
+   archive half lands, the raw rows of the 25 overlap days (25 of 71 raw days, 1,294,336 of 3,631,433 rows; measured
+   2026-12-08, `docs/2026-12-08-routes-8-65-66-waits.md`)
    leave as `primary_source_absent`: no data from 2026-09-28 to 2026-10-27 (owner kept the hole, 2026-11-29).
 3. `read_run_level` reads `root/source=*/**/*.parquet` with DuckDB (CLAUDE.md: over ~1M rows) on a connection
    (playbook "DuckDB 2 relations have no fetchone()") with `union_by_name=true` (by default each column takes the
@@ -146,5 +147,7 @@ file raises `FileNotFoundError` (Method 3).
   pandas 3 (`str`, `datetime64[ns, UTC]`); the spec asks for it as it is. Measured: `pd.concat` of an empty read with a
   non-empty one turns the string columns from `str` into `object` and leaves `arrival_time` at `datetime64[ns, UTC]`;
   `.dt` and `.str` still work, so no action.
-- Not yet run on real data: the ~1.3M raw rows of Method 2 are an estimate until the first read of the rebuilt
-  `data/route_run_level/` (TODO.md, wait-time item); the scale check was 2.1M synthetic rows.
+- First run on real data 2026-12-08 (`docs/2026-12-08-routes-8-65-66-waits.md`): the rebuilt `data/route_run_level/`,
+  one call per route and calendar year, 73,304,854 rows in, 72,010,518 out, 1,294,336 `primary_source_absent` (route 8
+  509,897; 65 257,354; 66 527,085) against the estimate of about 1.3M; the whole-root `count(*)` equals the summed
+  `rows_in`, and the 15 calls took 0.2 min. The scale check before it was 2.1M synthetic rows.
