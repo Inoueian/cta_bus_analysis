@@ -1,6 +1,6 @@
 # Spec: Wait-time script and the first read of the real view
 
-Status: ready
+Status: done (script 2026-12-08, `tests/test_route_waits.py`; the owner's run of Methods 6 and 7 on 2026-12-08 in `notebooks/routes_8_65_66_waits.ipynb` and `docs/2026-12-08-routes-8-65-66-waits.md`; closed 2026-12-12)
 Owner: Satoru  ·  Date: 2026-12-01 (split from `specs/wait-time-distribution.md`); revised through 2026-12-08 (`git log specs/wait-time-real-data.md` has the history).  ·  TODO item: Phase 1, Next — "Wait-time script and the first read of the real view"
 Tags: `kind:spec source:mansueto stage:view topic:metrics topic:qa-table`
 
