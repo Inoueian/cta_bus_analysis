@@ -7,7 +7,7 @@ Tags: `kind:spec source:mansueto stage:view topic:metrics topic:qa-table`
 ## Question
 
 A rider at a stop at 08:00 on a Tuesday, Wednesday or Thursday should see one wait distribution for the three weekdays
-(ADR-021, proposed). It should have the mean, even-spacing wait, shares, day count and interval of a cell computed over
+(ADR-021). It should have the mean, even-spacing wait, shares, day count and interval of a cell computed over
 all three days' dates at once, and quantiles within a minute of that cell's. Building it from the stored day cells
 (`cells.parquet`, `histogram.parquet`) means the `Tue`, `Wed` and `Thu` cells stay the stored data (ADR-017 points 1 and 4)
 and a change of pool is an edit of a day list, with no recompute (ADR-021 Consequences). Today a cell holds its mean and
@@ -135,7 +135,7 @@ If the view is not in `data/`, say so in the report.
 
 | Name | Value | Evidence (first sentence: the constant's one-line comment) | Sensitivity if changed |
 |---|---|---|---|
-| `WAIT_DAY_POOLS` (`cta/calendar.py`) | `{"Tue-Thu": ("Tue", "Wed", "Thu")}` | ADR-021 point 1: Tue to Thu's true spread in mean wait is 0% to 3.9% against one weekday's noise of 4.9% to 6.2%; Monday and Friday stay their own (docs/2026-12-08-routes-8-65-66-waits.md). Routes 8 and 66, 2026-03-23 to 07-27, daytime stop-hours, 17 or 18 days a weekday: route 66 0%, route 8 3.6% to 3.9%; a pooled value estimates a weekday's mean better than the weekday's own cell in 9 of 10 direction-windows; Monday's mean wait sits 2% to 12% below Tue and Wed, lower at 91% to 100% of stops. Lands only once the owner accepts ADR-021 (Open questions) | adding Monday raises route 66's spread to 5.6% to 7.5%, adding Friday raises routes 8 and 66's to 3.5% to 7.9% (ADR-021 Context). A change is an edit of this dict, with no recompute, interval included (ADR-021 fallback) |
+| `WAIT_DAY_POOLS` (`cta/calendar.py`) | `{"Tue-Thu": ("Tue", "Wed", "Thu")}` | ADR-021 point 1: Tue to Thu's true spread in mean wait is 0% to 3.9% against one weekday's noise of 4.9% to 6.2%; Monday and Friday stay their own (docs/2026-12-08-routes-8-65-66-waits.md). Routes 8 and 66, 2026-03-23 to 07-27, daytime stop-hours, 17 or 18 days a weekday: route 66 0%, route 8 3.6% to 3.9%; a pooled value estimates a weekday's mean better than the weekday's own cell in 9 of 10 direction-windows; Monday's mean wait sits 2% to 12% below Tue and Wed, lower at 91% to 100% of stops | adding Monday raises route 66's spread to 5.6% to 7.5%, adding Friday raises routes 8 and 66's to 3.5% to 7.9% (ADR-021 Context). A change is an edit of this dict, with no recompute, interval included (ADR-021 fallback) |
 | `WAIT_INTERVAL_LEVEL`, `WAIT_BIN_S`, `WAIT_QUANTILES`, `WAIT_OVER_MINUTES`, `_CDF_TOLERANCE` (`cta/waits.py`) | unchanged | `specs/wait-time-distribution.md` Thresholds. A pool's quantiles read from the 60 s histogram land within 6.24 s (1.47%) of those computed whole in daytime and 54.3 s at any hour (note) | a narrower bin tightens pooled quantiles and lengthens every histogram |
 
 New exclusions: none. `pool_cells` drops no cell (ADR-018 point 2). `merged_into_pool` and `missing_member_day_type` are
@@ -329,7 +329,7 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
 - Deduplicating `n_headways` across member day types; copying a member's exact quantiles; intervals on quantiles or shares;
   a finer histogram to tighten pooled quantiles.
 - Travel-time pools (ADR-021 point 4); the archive re-test of the pool (ADR-021 point 5).
-- Accepting ADR-021 or editing DECISIONS.md (the owner's); the wait-profile notebook itself; rewriting `data/` outputs
+- Editing DECISIONS.md (the owner's); the wait-profile notebook itself; rewriting `data/` outputs
   from tests (Rule 4); any change to `headways`, to `wait_cells` beyond Method 1, to `cta.views` or to an adapter.
 - Rider text about pools (ADR-002); displays saying a cell pools three weekdays (Phase 2 frontend).
 - Handling the view's source gotchas again (playbook entries tagged `source:mansueto stage:view`, such as "Mansueto raw day
@@ -340,15 +340,14 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
 
 ## Open questions
 
-1. ADR-021 is Proposed, and this spec builds its point 1. Will you accept ADR-021 before marking this spec `ready`, so
-   that `WAIT_DAY_POOLS` lands with `Tue-Thu` as written? If you would rather have the function first, `WAIT_DAY_POOLS`
-   lands as `{}`. The wait-profile report would then pass `members=("Tue", "Wed", "Thu")` under its own name, and the
-   cases that use the default would pass `members` too. Recommended: decide ADR-021 first; its evidence is all measured.
+1. Resolved by the owner 2026-12-21: **ADR-021 is accepted**, so `WAIT_DAY_POOLS` lands with `Tue-Thu` as written (the
+   other option was an empty dict, with every caller passing `members`).
 2. ADR-021's Consequences say the function also serves "any union of … windows over disjoint dates". This spec refuses a
    repeated cell key, which rules windows out, because cells carry no dates and the function cannot tell disjoint windows
    from overlapping ones. Pooling windows would need each cell's dates (its first and last Chicago date, say) and is
-   left to a later spec, if the Phase 2 serving item pools stored windows. Confirm the narrowing. It contradicts no
-   Accepted ADR, and ADR-021's Decision ("refuses any other") allows it.
+   left to a later spec, if the Phase 2 serving item pools stored windows. Confirm the narrowing. ADR-021, now
+   Accepted, requires disjoint dates and refuses any other pool; refusing windows until cells carry dates is a stricter
+   reading of that, not a reversal, and its Consequences line on windows would then wait for that later spec.
 3. ADR-021 reads a pool's quantiles from the members' histograms summed. For a pool cell with one member, that is up to
    one bin off the member's own exact quantiles: the note's worst cases, 54.3 s, are one-date overnight cells with
    waits under 10 s. Copying the member's quantiles when a pool cell has one member would make such a cell equal its
