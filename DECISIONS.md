@@ -46,7 +46,7 @@ coverage well below these at the day counts the app shows, a new ADR changes the
 
 ## ADR-021: Rider waits pool Tuesday, Wednesday and Thursday from stored day cells; Monday and Friday stay their own
 Date: 2026-12-09, revised 2026-12-11
-Status: Proposed (amends ADR-017 point 4; does not supersede it)
+Status: Accepted (amends ADR-017 point 4; does not supersede it)
 
 ### Context
 
