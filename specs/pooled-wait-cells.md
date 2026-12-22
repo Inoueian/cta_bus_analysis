@@ -41,7 +41,11 @@ at 0) for Methods 1 and 4, and `_check_columns`, `_strings`, `_empty_cells`, `_e
 (`_CDF_TOLERANCE`, the flat-stretch rule) for Methods 2, 5 and 6; `cta/calendar.py` `coverage_days` for a QA stage that
 counts rows it still returns (Method 6); `cta/qa_baseline.py` `_waits_case` for Method 8;
 `docs/2026-12-11-pooled-wait-cells.md` Measurement (B) for the arithmetic; `tests/test_waits.py` `_rows`, `_cells`,
-`_build`, `_assert_cells_schema`, `_assert_additive`.
+`_assert_cells_schema`, `_assert_additive`.
+
+Preparatory refactor: `cta/qa_baseline.py` `_waits_case`: its build (Mansueto view, `one_source_per_day`, `headways`)
+moves into `waits_headways(day) -> (headways, qa)`, cached per day with `functools.lru_cache`; callers do not modify what
+it returns. A build takes about 5 s, and the new case (Method 8) and the fixture test then add one instead of four.
 
 Use pandas and numpy, as `wait_cells` does. On the fixture test's input (15,095 member cells, 368,067 histogram rows)
 `pool_cells` takes under 5 s. At the note's scale (the 62,892 cells and 2,274,469 histogram rows of one routes 8 and 66
@@ -61,14 +65,14 @@ all-hours run over 2026-03-23 to 07-27, `COMPARISON_WINDOW` of `specs/wait-time-
    - a member cell holds a null in a CELL_KEY column, `n_days`, `n_headways`, `rider_s`, `mean_wait_s`, `even_wait_s`, a
      share or a sum, or a member histogram row a null in a CELL_KEY column, `bin_start_s` or `share`;
    - `pool` is in `DAY_TYPES`; `members` is None and `pool` is not a key of `WAIT_DAY_POOLS`; `members` is given with
-     fewer than two values, a repeat, or a value not in `DAY_TYPES`; `pool` is a key of `WAIT_DAY_POOLS` and `members` is
-     given and differs from its entry;
+     fewer than two values, a repeat, or a value not in `DAY_TYPES`; `pool` is a key of `WAIT_DAY_POOLS` and `members`
+     names other days than its entry (in any order);
    - two member rows of `cells` share a CELL_KEY. That is one window's cells passed twice, or the cells of two windows.
      Cells carry no dates, so the function cannot tell disjoint windows from overlapping ones and refuses both (ADR-021
      point 1: "over disjoint dates and refuses any other"; Open question 2);
-   - two member rows of `histogram` share a CELL_KEY and `bin_start_s`: a histogram passed twice beside cells passed
-     once, which would give the member shares summing to 2;
-   - a member cell has no histogram row, or a histogram row of a member day type has no cell in `cells`.
+   - the histogram shares of a member cell do not sum to 1 within `_CDF_TOLERANCE`: its rows are missing, partly missing
+     or passed twice;
+   - a histogram row of a member day type has no cell in `cells`.
 
    Ids, `source` and `day_type` may come in as `str` or `object`; they go out as `str`. `cells` with no rows gives
    empty frames and an empty QA table. `cells` with no member cell gives empty frames and a QA table of 0 in, 0 out for
@@ -84,7 +88,7 @@ all-hours run over 2026-03-23 to 07-27, `COMPARISON_WINDOW` of `specs/wait-time-
    - `mean_wait_s` R′ = Σ `rider_s`_i·R_i / Σ `rider_s`_i; `even_wait_s` = Σ `rider_s`_i / Σ(`rider_s`_i / `even_wait_s`_i);
      each share = Σ `rider_s`_i·share_i / Σ `rider_s`_i;
    - SS′ = Σ_i [ss_i + 2(R_i − R′)·D_i + (R_i − R′)²·Q_i], with ss, Q and D the member's `sum_resid_sq`, `sum_rider_sq`
-     and `sum_rider_resid` (from M_d − R′x_d = (M_d − R_i x_d) + (R_i − R′)x_d), and 0 if rounding leaves it below 0;
+     and `sum_rider_resid` (from M_d − R′x_d = (M_d − R_i x_d) + (R_i − R′)x_d);
      with n = Σ `n_days`, the half-width t·√(n/(n − 1)·SS′) / Σ `rider_s`_i, t the two-sided Student t quantile at
      `WAIT_INTERVAL_LEVEL` on n − 1 degrees of freedom; `mean_wait_lo_s` = max(0, R′ − half-width), `mean_wait_hi_s`
      = R′ + half-width, both NaN when n is 1 (ADR-018 point 1; `specs/wait-time-distribution.md` Method 7);
@@ -115,9 +119,8 @@ all-hours run over 2026-03-23 to 07-27, `COMPARISON_WINDOW` of `specs/wait-time-
    Consequences), passes `members` and its own name and says so. Nothing else reads `WAIT_DAY_POOLS` here:
    `scripts/route_waits.py` keeps writing day cells only (ADR-021 point 2 leaves storing pool cells to the Phase 2
    serving item).
-8. **QA baseline case.** Add `"waits_pool_routes8_65_66"` to `cta.qa_baseline.FIXTURE_CASES`. For each of 2025-10-14 and
-   2025-12-02, build that day's Mansueto view of the routes 8, 65, 66 fixture with the committed stop windows, then
-   `one_source_per_day`, `headways` with default keywords and `wait_cells(start=end=day)`, as `_waits_case` does. Relabel
+8. **QA baseline case.** Add `"waits_pool_routes8_65_66"` at the end of `cta.qa_baseline.FIXTURE_CASES`. For each of
+   2025-10-14 and 2025-12-02, take `waits_headways(day)` (the preparatory refactor) and `wait_cells(start=end=day)`. Relabel
    2025-10-14's cells and histogram `day_type` `Wed`, a stand-in member, since both committed fixture days are Tuesdays.
    The case returns the QA table of `pool_cells(cells, histogram, "Tue-Wed", members=("Tue", "Wed"))`, key = route.
    Record it with `/qa --record waits_pool_routes8_65_66` (a new case); no other case moves.
@@ -138,7 +141,7 @@ If the view is not in `data/`, say so in the report.
 | Name | Value | Evidence (first sentence: the constant's one-line comment) | Sensitivity if changed |
 |---|---|---|---|
 | `WAIT_DAY_POOLS` (`cta/calendar.py`) | `{"Tue-Thu": ("Tue", "Wed", "Thu")}` | ADR-021 point 1: Tue to Thu's true spread in mean wait is 0% to 3.9% against one weekday's noise of 4.9% to 6.2%; Monday and Friday stay their own (docs/2026-12-08-routes-8-65-66-waits.md). Routes 8 and 66, 2026-03-23 to 07-27, daytime stop-hours, 17 or 18 days a weekday: route 66 0%, route 8 3.6% to 3.9%; a pooled value estimates a weekday's mean better than the weekday's own cell in 9 of 10 direction-windows; Monday's mean wait sits 2% to 12% below Tue and Wed, lower at 91% to 100% of stops | adding Monday raises route 66's spread to 5.6% to 7.5%, adding Friday raises routes 8 and 66's to 3.5% to 7.9% (ADR-021 Context). A change is an edit of this dict, with no recompute, interval included (ADR-021 fallback) |
-| `WAIT_INTERVAL_LEVEL`, `WAIT_BIN_S`, `WAIT_QUANTILES`, `WAIT_OVER_MINUTES`, `_CDF_TOLERANCE` (`cta/waits.py`) | unchanged | `specs/wait-time-distribution.md` Thresholds. A pool's quantiles read from the 60 s histogram land within 6.24 s (1.47%) of those computed whole in daytime and 54.3 s at any hour (note) | a narrower bin tightens pooled quantiles and lengthens every histogram |
+| `WAIT_INTERVAL_LEVEL`, `WAIT_BIN_S`, `WAIT_QUANTILES`, `WAIT_OVER_MINUTES`, `_CDF_TOLERANCE` (`cta/waits.py`) | unchanged | `specs/wait-time-distribution.md` Thresholds. A pool's quantiles read from the 60 s histogram land within 6.24 s (1.47%) of those computed whole in daytime and 54.3 s at any hour (note). `_CDF_TOLERANCE` also bounds Method 2's share sum, which is within 2.5e-12 of 1 in every fixture cell | a narrower bin tightens pooled quantiles and lengthens every histogram. Without `_CDF_TOLERANCE` one fixture pool cell's `p95_wait_s` lands 93.75 s from the whole cell's, past the one-bin bound |
 
 New exclusions: none. `pool_cells` drops no cell (ADR-018 point 2). `merged_into_pool` and `missing_member_day_type` are
 counts, in two new QA stages, `wait_pool` and `wait_pool_members` (Rule 2: this spec, its QA tables and its new `/qa`
@@ -151,7 +154,7 @@ None new: `tests/fixtures/mansueto_2025-10-14_routes8_65_66.parquet` and
 `tests/fixtures/mansueto_2025-12-02_routes8_65_66.parquet` (both Tuesdays, each cut by Chicago calendar day) with
 `tests/fixtures/getpatterns/`, plus hand-built frames. The new `/qa` case is recorded with `--record` (a new case).
 
-How the unmarked numbers were obtained, on 2026-12-21 (the one-member case of `test_pool_quantiles` on 2026-12-22):
+How the unmarked numbers were obtained, on 2026-12-21 and 2026-12-22:
 
 - Fixture counts, the `525` cell and the 217,981 histogram rows were measured on the committed fixtures by a scratch
   pandas prototype, not committed. It builds each day through `tests/test_waits.py` `_build(day, None)`,
@@ -160,12 +163,15 @@ How the unmarked numbers were obtained, on 2026-12-21 (the one-member case of `t
   `wait_cells` over both days' headways at once (A). Every count and column matched as the fixture test requires; the
   largest quantile difference was 45.53 s (37.42 s over 06:00 to 19:59).
 - Hand-built numbers were derived by hand from the formulas of Methods 1, 4 and 5 (in V1 to V4 every wait range starts
-  and ends on a minute, so the pooled histogram's CDF is the exact one; V5's quantiles are read within one bin by Method
-  5). The same prototype checked them, against `wait_cells` with `cta.calendar.day_type` patched to read the pooled
+  and ends on a minute, so the pooled histogram's CDF is the exact one; V5's and V6's quantiles are read within one bin
+  by Method 5). The same prototype checked them, against `wait_cells` with `cta.calendar.day_type` patched to read the pooled
   weekdays as one. The member cells' columns other than the sums (`test_wait_cell_sums`) are what `wait_cells` returns
   today.
-- The one-day sums' float tolerance in `test_pool_fixture_2025` is an estimate: the prototype formed them itself and
-  saw exact zeros, but `wait_cells`' own sums have not been run.
+- The float tolerances of the sums in `test_pool_fixture_2025` were measured on 2026-12-22 with a second scratch build,
+  not committed: Methods 1 to 8 written into a copy of `cta/` from this spec. It passed every hand-built case and every
+  fixture number below. The hand-built cases were then run against 48 wrong versions of it (a term, a check, a sort or a
+  weight changed), one or more for each *Catches* below: 47 failed a case, and the other, nulls checked on member rows
+  only, refuses the same inputs.
 
 ## Acceptance tests
 
@@ -194,8 +200,10 @@ note's reference (A). Named views:
 - **V3**: every 10 min from 07:00 to 08:00 on Tue 12-02; 07:00, 07:20 and 07:40 on Wed 12-03 (`Wed` rider time 2,400 s).
 - **V4**: 07:00, 07:10 and 07:20 on Tue 12-02; 07:40 and 08:40 on Wed 12-03.
 - **V5**: every 30 s from 07:00 to 08:00 on Tue 12-02 and on Wed 12-03.
+- **V6**: 07:00:00 and 07:10:00.600 on Tue 12-02; 07:49:59.400 and 08:40:00 on Wed 12-03 (600.6 s of rider time each in
+  hour 7, `Wed`'s waits from 2,400 s).
 
-V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
+V3 to V6 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
 
 - [ ] `test_wait_day_pools` (hand-built; `tests/test_calendar.py`):
   - `cta.calendar.WAIT_DAY_POOLS` → `{"Tue-Thu": ("Tue", "Wed", "Thu")}`; every member is in `DAY_TYPES`, no key is.
@@ -215,22 +223,22 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
   - V1's cells without `POOL_SUM_COLUMNS` → `ValueError` whose message names `sum_resid_sq` and
     `scripts/route_waits.py`. *Pins:* Method 2. *Catches:* NaN intervals from a `cells.parquet` written before this
     spec.
-  - V1's cells and histogram each concatenated with themselves → `ValueError`. *Pins:* Method 2. *Catches:* `n_days` 6
-    and an interval narrowed by counting each date twice.
-  - V1's cells once and its histogram concatenated with its own `Tue` rows → `ValueError`. *Pins:* Method 2, a repeated
-    histogram row. *Catches:* pooled shares summing to more than 1.
+  - V1's cells concatenated with themselves, its histogram once → `ValueError`. *Pins:* Method 2, a repeated key.
+    *Catches:* `n_days` 6 and an interval narrowed by counting each date twice. (With the histogram doubled too, the share
+    sum refuses it first and hides a missing key check.)
   - every 10 min from 07:00 to 08:00 on Tue 12-02 and on Tue 12-09, cut into cells by two calls,
     `wait_cells(start=end="2025-12-02")` and `wait_cells(start=end="2025-12-09")` → each call's cells pool alone (one
-    pool cell, `n_days` 1); the two concatenated → `ValueError`. *Pins:* Method 2. *Catches:* pooling windows whose
-    dates the function cannot check.
+    pool cell, `n_days` 1); the two concatenated → `ValueError`. *Pins:* Method 2, two windows (Open question 2).
   - V1 with `pool="Mon-Fri"` and `members=None`; `pool="Tue"` with `members=("Tue", "Wed")`; `members` `("Tue",)`,
     `("Tue", "Tue")` and `("Tue", "Weds")` with `pool="Report"`; `pool="Tue-Thu"` with `members=("Mon", "Tue")` → each
-    `ValueError`. *Pins:* Method 2. *Catches:* a pool named like a day type, or a published pool name on other days.
-  - V1's histogram without its `Wed` rows → `ValueError`; V1's histogram plus one `Tue` row at hour 9 (no such cell) →
-    `ValueError`. *Pins:* Method 2. *Catches:* quantiles read from a partial histogram.
-  - V1's cells with NaN, in turn, in `rider_s`, `mean_wait_s` and `sum_rider_sq`, and None in `stop_id`; V1's histogram
-    with NaN in one `Tue` `share` → each `ValueError`. *Pins:* Method 2. *Catches:* a NaN mean, interval or quantile
-    spreading into the pool.
+    `ValueError`; `pool="Tue-Thu"` with `members=("Thu", "Wed", "Tue")` → the frames of `members=None`. *Pins:* Method 2.
+    *Catches:* a pool named like a day type, or a published pool name on other days.
+  - V1's histogram without its `Wed` rows; without one `Tue` bin; with its `Tue` rows twice; and plus one `Tue` row at
+    hour 9 (no such cell) → each `ValueError`. *Pins:* Method 2. *Catches:* quantiles read from a partial or doubled
+    histogram.
+  - V1 with a null in one `Tue` row, in turn, in every column Method 2 lists for `cells` and for `histogram` → each
+    `ValueError`. *Pins:* Method 2. *Catches:* a check that leaves out one column (`even_wait_s`, a share, `sum_resid_sq`),
+    whose NaN then spreads into the pool.
   - V1's cells and histogram with ids, `source` and `day_type` cast to `object` → the same pool frames as from `str`,
     dtypes checked. *Pins:* Method 2.
   - the cells and histogram of `wait_cells` on no headways → empty pool frames with `WAIT_CELL_COLUMNS` and
@@ -238,7 +246,7 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
     07:00 to 08:00 on Mon 12-01 alone → empty pool frames and, for route `8`, a `wait_pool` and a `wait_pool_members` row
     of 0 in, 0 out. *Pins:* Method 2. *Catches:* a crash on a route with no member.
 - [ ] `test_pool_grouping` (hand-built; Method 3):
-  - V1 → two pool cells, (6, 7) and (7, 8), `day_type` `Tue-Thu`, `n_days` 3 each; `WAIT_CELL_COLUMNS` and
+  - V1 → two pool cells, (6, 7) and (7, 8), `day_type` `Tue-Thu` in both frames, `n_days` 3 each; `WAIT_CELL_COLUMNS` and
     `WAIT_HISTOGRAM_COLUMNS` with their dtypes, sorted as Outputs says; histogram shares sum to 1 per pool cell.
     *Pins:* Method 3; Outputs.
   - every 10 min from 07:00 to 08:00 on Tue 12-02 at `S1` and on Wed 12-03 at `S2` → two hour-7 pool cells, `n_days` 1
@@ -265,8 +273,8 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
   - V2 → every column but the quantiles equal to the whole cell (relative 1e-9, NaN in the same places, counts exact).
     *Pins:* Method 4; the TODO item's acceptance.
   - every 10 min from 07:00 to 08:00 on Tue 12-02 and on Wed 12-03, `pool="Tue-Wed"`, `members=("Tue", "Wed")` →
-    `n_days` 2, `mean_wait_lo_s` = `mean_wait_hi_s` = 300. *Pins:* Method 4, SS′ not below 0. *Catches:* a NaN interval
-    from the square root of a sum that rounding left below 0.
+    `n_days` 2, `mean_wait_lo_s` = `mean_wait_hi_s` = 300. *Pins:* Method 4, two alike days. *Catches:* raw sums stored in
+    place of centered ones.
   - 22:00, 22:20 and 23:50 on Tue 12-02, then 00:10 and 00:30 on Wed 12-03, `hours=[(0, 24)]`, `pool="Tue-Wed"`,
     `members=("Tue", "Wed")` → `n_headways` 5 (`Tue` 3 + `Wed` 2), against 4 whole; `n_days` 2, `rider_s` 9,000 and
     `mean_wait_s` 1,860 equal to the whole cell. *Pins:* Method 4, `n_headways` summed, the one column that differs from
@@ -288,6 +296,9 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
     histogram of one bin (`bin_start_s` 0, share 1), `p50` 30, `p75` 45, `p90` 54, `p95` 57, against the `Tue` cell's
     own 15, 22.5, 27 and 28.5. *Pins:* Method 5, one rule for every pool cell (Open question 3). *Catches:* copying a
     one-member pool cell's quantiles from its member.
+  - V6 → hour-7 histogram of 51 bins, `p50` 660 against 600.6 whole. *Pins:* Method 5, `_CDF_TOLERANCE` on rider seconds.
+    *Catches:* leaving it out: half the rider time falls short of the target in float, and `p50` jumps the flat stretch
+    to 2,400.
   - V2 → the pool histogram equal to the whole cell's (same bins, shares ± 1e-9), and `p50` to `p95` 407.14, 693.75,
     1,005 and 1,177.5, equal to the whole cell's. *Pins:* Method 5. *Catches:* dropping the bins a shorter member lacks.
   - each case above → shares sum to 1 per pool cell, and bins run from 0 to the last positive one. *Pins:* Method 5;
@@ -304,30 +315,30 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
     (`_assert_additive`).
 - [ ] `test_pool_fixture_2025` (`tests/fixtures/mansueto_2025-10-14_routes8_65_66.parquet`,
   `tests/fixtures/mansueto_2025-12-02_routes8_65_66.parquet`, `tests/fixtures/getpatterns/`; spans Methods 1 to 6 and 8).
-  Each day D's cells are those of `test_waits_fixture_2025_12_02`: `_build(D, None)`, `views.one_source_per_day`,
-  `waits.headways(view, stops)`, `waits.wait_cells(h, start=D, end=D)`.
+  Each day D's cells are `waits.wait_cells(h, start=D, end=D)` with `h` from `cta.qa_baseline.waits_headways(D)`.
   - → 7,370 cells on 2025-10-14 (route 66 3,195, route 8 4,175) and 7,725 on 2025-12-02 (66 3,315, 8 4,410), all `Tue`
     with `n_days` 1; `sum_rider_sq` = `rider_s`² (relative 1e-12); `sum_resid_sq` ≤ 1e-6 and |`sum_rider_resid`| ≤
-    1e-3 (estimate; measure, then pin). *Pins:* Method 1 on real rows.
+    1e-3 (measured: 3.5e-18 and 6.7e-6 at most). *Pins:* Method 1 on real rows.
   - the two days' cells and histograms concatenated as they are → `ValueError`. *Pins:* Method 2, a repeated key.
   - 2025-12-02's cells and histogram with 2025-10-14's relabelled `Wed`, `pool="Tue-Wed"`, `members=("Tue", "Wed")` →
     7,769 pool cells (66 3,315, 8 4,454), 443 of them with one member (66 120, 8 323). *Pins:* Methods 3 and 6.
   - against the whole cells, `wait_cells` of the two days' headways concatenated with `start="2025-10-14"`,
     `end="2025-12-02"` (all `Tue`):
-    - the same 7,769 keys; `n_days` equal (7,326 cells with 2, 443 with 1) and `n_headways` equal;
+    - the same 7,769 keys in the same order; `n_days` equal (7,326 cells with 2, 443 with 1) and `n_headways` equal;
     - `rider_s`, `mean_wait_s` and `even_wait_s` within a relative 1e-12; shares within 1e-10;
-    - bounds within 1e-9 s, NaN in the same 443 cells; the three sums within a relative 1e-9 or 1e-3 absolute (estimate;
-      measure, then pin);
-    - the histograms the same 217,981 rows, shares within 1e-9;
-    - every quantile within `WAIT_BIN_S` of the whole cell's (measured: 45.53 s at most, 37.42 s over 06:00 to 19:59).
+    - bounds within 1e-9 s, NaN in the same 443 cells; the three sums within a relative 1e-9 or 1e-3 absolute
+      (measured: `sum_resid_sq` 7.5e-13 relative, `sum_rider_sq` equal, `sum_rider_resid` 1.2e-5 absolute);
+    - the histograms the same 217,981 rows in the same order, shares within 1e-9;
+    - every quantile within `WAIT_BIN_S` of the whole cell's (measured: 45.53 s at most, 37.42 s over 06:00 to 19:59;
+      93.75 s without `_CDF_TOLERANCE`).
 
     *Pins:* Methods 4 and 5 on real rows.
   - the pool cell (`66`, `Eastbound`, `525`), hour 8 → `n_days` 2, `n_headways` 25, `rider_s` 7,200, `mean_wait_s` 249.74,
     `mean_wait_lo_s` 211.64, `mean_wait_hi_s` 287.84, `even_wait_s` 158.06. *Pins:* Method 4 on real rows.
   - its QA → `wait_pool`: route 66 6,510 in, 3,315 out, `merged_into_pool` 3,195; route 8 8,585, 4,454, 4,131.
     `wait_pool_members`: route 66 3,315 in, 3,195 out, `missing_member_day_type` 120; route 8 4,454, 4,131, 323. Per
-    route and stage, reasons sum to rows in − rows out, and the table equals
-    `cta.qa_baseline.fixture_qa("waits_pool_routes8_65_66")`. *Pins:* Methods 6 and 8.
+    route and stage, reasons sum to rows in − rows out. `cta.qa_baseline.diff_qa` finds no difference from
+    `fixture_qa("waits_pool_routes8_65_66")`, compared as `test_waits_fixture_2025_12_02` does. *Pins:* Methods 6 and 8.
 
 ## Out of scope
 
