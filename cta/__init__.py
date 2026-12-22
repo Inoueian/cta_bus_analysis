@@ -16,15 +16,16 @@ Modules, one per data source plus the shared layers:
   the dates CTA runs the holiday schedule, a weekend holiday on its observed Friday or Monday (ADR-019);
   ``DAY_TYPES`` and ``day_type`` give the eight day types of the distributions (ADR-017), and
   ``RETIRED_PID_FREE_FROM`` the first service date per route with a complete run list
-  (specs/wait-time-distribution.md).
+  (specs/wait-time-distribution.md); ``WAIT_DAY_POOLS`` names the adopted pools of day types (ADR-021).
 - ``views``: the ADR-003 run-level view from any of the three sources (``run_level_from_archive``,
   ``run_level_from_mansueto``, ``run_level_from_mansueto_raw``), and ``read_run_level``, the reader
   analyses call: one source per route and service date, with a QA table, and ``STOP_KEY``, the
   grouping that makes the run-level rows the stop-level view (ADR-011, specs/run-level-reader.md).
 - ``waits``: the rider's wait at a stop: ``headways`` (exclusions, pairing per stop key across service
   dates) and ``wait_cells`` (rider-time pieces at UTC hours, cells by stop key, source, day type and hour,
-  with day count, interval, percentiles, shares and histogram), each with a QA table
-  (specs/wait-time-distribution.md).
+  with day count, interval, percentiles, shares, histogram and the three sums a pool's interval needs) and
+  ``pool_cells`` (a pool of day types such as ``Tue-Thu`` built from stored day cells, ADR-021), each with a QA
+  table (specs/wait-time-distribution.md, specs/pooled-wait-cells.md).
 - ``qa``: the QA columns, the per-stage row builder ``qa_rows`` and ``stage_totals``; imports nothing
   from ``cta`` (specs/qa-helper.md).
 - ``qa_baseline``: the fixture QA cases, ``diff_qa`` and the baseline file behind ``scripts/qa.py`` and

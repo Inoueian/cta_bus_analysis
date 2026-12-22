@@ -140,3 +140,7 @@ waits_2025_12_02_routes8_65_66,66,headways,24785,24777,service_break,8
 waits_2025_12_02_routes8_65_66,8,headways,22488,22282,service_break,206
 waits_2025_12_02_routes8_65_66,66,wait_cells,24777,24775,no_rider_time,2
 waits_2025_12_02_routes8_65_66,8,wait_cells,22282,22280,no_rider_time,2
+waits_pool_routes8_65_66,66,wait_pool,6510,3315,merged_into_pool,3195
+waits_pool_routes8_65_66,8,wait_pool,8585,4454,merged_into_pool,4131
+waits_pool_routes8_65_66,66,wait_pool_members,3315,3195,missing_member_day_type,120
+waits_pool_routes8_65_66,8,wait_pool_members,4454,4131,missing_member_day_type,323

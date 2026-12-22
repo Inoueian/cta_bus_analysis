@@ -1,6 +1,6 @@
 # Spec: Pooled wait cells from stored day cells
 
-Status: draft
+Status: done (implemented 2026-12-22 on branch `claude/sleepy-galileo-qp4v57`; QA in `docs/2026-12-22-pooled-wait-cells-qa.md`)
 Owner: Satoru  ·  Date: 2026-12-21  ·  TODO item: Phase 1, Next — "Pooled wait cells from stored day cells"
 Tags: `kind:spec source:mansueto stage:view topic:metrics topic:qa-table`
 

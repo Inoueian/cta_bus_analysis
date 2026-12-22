@@ -1,7 +1,7 @@
 """Wait-time distributions at a stop, by day type and Chicago hour (specs/wait-time-distribution.md).
 
 The wait is the **rider's wait**: a rider turns up at a uniformly random moment and waits for the next bus of the
-route and direction at that stop, so a long gap weighs by its length. Two steps, each with a QA table
+route and direction at that stop, so a long gap weighs by its length. Three steps, each with a QA table
 (``WAIT_QA_COLUMNS``: per route, stage, reason; ``cta.qa.qa_rows``):
 
 - ``headways(view, pattern_stops)`` takes run-level rows (``WAIT_INPUT_COLUMNS``, as ``cta.views.read_run_level``
@@ -13,8 +13,11 @@ route and direction at that stop, so a long gap weighs by its length. Two steps,
   its offsets being whole hours), files each piece under the Chicago date and hour of its start, and summarises each
   cell (stop key, source, ``cta.calendar.day_type``, hour range): rider-weighted mean wait with a t-interval over its
   service days (ADR-018), even-spacing wait, exact percentiles, shares over 10 and 15 minutes, a 60 s histogram
-  (stage ``wait_cells``). No cell is dropped or flagged for its size (ADR-018 point 2); sources and day types are
-  never pooled (ADR-017).
+  (stage ``wait_cells``). No cell is dropped or flagged for its size (ADR-018 point 2); ``wait_cells`` never pools
+  sources or day types (ADR-017).
+- ``pool_cells(cells, histogram, pool)`` builds a pool of day types, such as ``Tue-Thu``, from stored day cells
+  (ADR-021): the cells of one stop key, source and hour range over the pool's days, with the ADR-018 interval from
+  three sums each cell carries (stages ``wait_pool`` and ``wait_pool_members``; specs/pooled-wait-cells.md).
 
 Archive days are held back (``ARCHIVE_HELD_BACK``) until the event-day item and the 180 s cap item land. Numbers,
 not rider text (ADR-002). The interval covers only the sampling of days, not missing runs (ADR-018 point 4).
@@ -49,6 +52,8 @@ WAIT_OVER_MINUTES = (10, 15)  # the first results' "riders waiting over 15 min" 
 STAGE_ARRIVALS = "wait_arrivals"
 STAGE_HEADWAYS = "headways"
 STAGE_CELLS = "wait_cells"
+STAGE_POOL = "wait_pool"
+STAGE_POOL_MEMBERS = "wait_pool_members"
 
 REASON_RUN_LIST_INCOMPLETE = "run_list_incomplete"  # service_date before cta.calendar.RETIRED_PID_FREE_FROM[route]: runs under retired pids are missing
 REASON_ARCHIVE_HELD_BACK = "archive_held_back"  # an archive row while ARCHIVE_HELD_BACK holds
@@ -59,12 +64,17 @@ REASON_SERVICE_BREAK = "service_break"  # headway_s > MAX_HEADWAY_S: end of serv
 HEADWAY_REASONS = (REASON_SPANS_KNOWN_GAP, REASON_SOURCE_CHANGE, REASON_SERVICE_BREAK)  # first that applies; spans_known_gap as cta.archive.fix_pairs names it
 REASON_NO_RIDER_TIME = "no_rider_time"  # no piece of positive length inside the date window and hours
 CELL_REASONS = (REASON_NO_RIDER_TIME,)
+REASON_MERGED_INTO_POOL = "merged_into_pool"  # a member cell folded into a pool cell beside another member
+POOL_REASONS = (REASON_MERGED_INTO_POOL,)
+REASON_MISSING_MEMBER = "missing_member_day_type"  # a pool cell without a cell of every member; still returned
+POOL_MEMBER_REASONS = (REASON_MISSING_MEMBER,)
 
 QUANTILE_COLUMNS = [f"p{round(q * 100)}_wait_s" for q in WAIT_QUANTILES]
 SHARE_COLUMNS = [f"share_over_{m}_min" for m in WAIT_OVER_MINUTES]
 CELL_KEY = STOP_KEY + ["source", "day_type", "hour_from", "hour_to"]
+POOL_SUM_COLUMNS = ["sum_resid_sq", "sum_rider_sq", "sum_rider_resid"]  # per date d: (M_d - R x_d)^2 s^4, x_d^2 s^2, x_d (M_d - R x_d) s^3
 WAIT_CELL_COLUMNS = CELL_KEY + ["n_days", "n_headways", "rider_s", "mean_wait_s", "mean_wait_lo_s", "mean_wait_hi_s",
-                                "even_wait_s"] + QUANTILE_COLUMNS + SHARE_COLUMNS
+                                "even_wait_s"] + QUANTILE_COLUMNS + SHARE_COLUMNS + POOL_SUM_COLUMNS
 WAIT_HISTOGRAM_COLUMNS = CELL_KEY + ["bin_start_s", "share"]
 
 _NS = 1_000_000_000
@@ -337,7 +347,8 @@ def wait_cells(headways: pd.DataFrame, *, start: str | None = None, end: str | N
     piece's date (``cta.calendar.day_type``) and hour range (``hours=None``: 24 one-hour cells; else one cell per
     (hour_from, hour_to), hour_to exclusive). A piece gives waits uniform on [b - e, b - s] with weight e - s.
     Method 7: ``mean_wait_lo_s`` and ``mean_wait_hi_s`` from a t-interval at ``WAIT_INTERVAL_LEVEL`` with the Chicago
-    date as the unit, the lower bound floored at 0, both NaN for one day.
+    date as the unit, the lower bound floored at 0, both NaN for one day. ``POOL_SUM_COLUMNS`` are sums over the same
+    dates that let ``pool_cells`` build a pool's interval (specs/pooled-wait-cells.md Method 1).
 
     Returns ``WAIT_CELL_COLUMNS`` (one row per cell with rider time, sorted by STOP_KEY, source, ``DAY_TYPES`` order,
     hour_from), ``WAIT_HISTOGRAM_COLUMNS`` (one row per cell and ``WAIT_BIN_S`` bin from 0 to the last bin with a
@@ -408,6 +419,9 @@ def wait_cells(headways: pd.DataFrame, *, start: str | None = None, end: str | N
     many = n_days > 1
     t = stats.t.ppf((1 + WAIT_INTERVAL_LEVEL) / 2, n_days[many] - 1)
     half[many] = t * np.sqrt(n_days[many] / (n_days[many] - 1) * ss[many]) / rider[many]
+    x = per_day["x"].to_numpy()
+    rider_sq = np.bincount(day_cell, weights=x**2, minlength=n_cells)
+    rider_resid = np.bincount(day_cell, weights=x * resid, minlength=n_cells)
 
     # percentiles, shares and histogram from each cell's wait CDF
     ev = _cdf_events(cell, bb - e, bb - s)
@@ -423,6 +437,7 @@ def wait_cells(headways: pd.DataFrame, *, start: str | None = None, end: str | N
     out["mean_wait_lo_s"] = np.where(many, np.maximum(0.0, mean_wait - half), np.nan)
     out["mean_wait_hi_s"] = np.where(many, mean_wait + half, np.nan)
     out["even_wait_s"] = even
+    out["sum_resid_sq"], out["sum_rider_sq"], out["sum_rider_resid"] = ss, rider_sq, rider_resid
     for col, q in zip(QUANTILE_COLUMNS, WAIT_QUANTILES):
         out[col] = _quantiles(ev, rider, q)
     for col, minutes in zip(SHARE_COLUMNS, WAIT_OVER_MINUTES):
@@ -441,3 +456,166 @@ def wait_cells(headways: pd.DataFrame, *, start: str | None = None, end: str | N
     hist["bin_start_s"] = (bin_k * WAIT_BIN_S).astype("int64")
     hist["share"] = np.maximum(upper - lower, 0.0) / rider[bin_cell]
     return out[WAIT_CELL_COLUMNS], hist[WAIT_HISTOGRAM_COLUMNS], qa
+
+
+# --- pools of stored day cells (specs/pooled-wait-cells.md) ------------------------------------------
+
+
+def _pool_members(pool: str, members: tuple[str, ...] | None) -> tuple[str, ...]:
+    """The day types ``pool`` holds, validated against ``DAY_TYPES`` and ``WAIT_DAY_POOLS`` (Method 2)."""
+    if pool in calendar.DAY_TYPES:
+        raise ValueError(f"pool_cells: {pool!r} is a day type, not a pool name")
+    adopted = calendar.WAIT_DAY_POOLS.get(pool)
+    if members is None:
+        if adopted is None:
+            raise ValueError(f"pool_cells: {pool!r} is not in WAIT_DAY_POOLS; pass members")
+        return adopted
+    members = tuple(members)
+    if len(members) < 2 or len(set(members)) != len(members) or not set(members) <= set(calendar.DAY_TYPES):
+        raise ValueError(f"pool_cells: members need two or more different day types, got {members}")
+    if adopted is not None and set(members) != set(adopted):
+        raise ValueError(f"pool_cells: {pool!r} is {adopted} in WAIT_DAY_POOLS, got {members}")
+    return members
+
+
+def _member_rows(frame: pd.DataFrame, members: tuple[str, ...], not_null: list[str], name: str) -> pd.DataFrame:
+    """The rows of ``frame`` whose day type is a member, checked for nulls, ids and source as str, hours int64."""
+    part = frame[frame["day_type"].isin(members)].reset_index(drop=True)
+    _check_columns(part, [], not_null, name)
+    for c in STOP_KEY + ["source", "day_type"]:
+        part[c] = _strings(part[c].to_numpy())
+    for c in ("hour_from", "hour_to"):
+        part[c] = part[c].astype("int64")
+    return part
+
+
+def pool_cells(cells: pd.DataFrame, histogram: pd.DataFrame, pool: str, *,
+               members: tuple[str, ...] | None = None) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """A pool of day types from stored day cells: cells, histograms and the QA table (ADR-021).
+
+    ``cells`` and ``histogram`` are ``wait_cells`` output (or several routes' concatenated). ``members`` defaults to
+    ``cta.calendar.WAIT_DAY_POOLS[pool]``; other day types are ignored. One pool cell per (STOP_KEY, ``source``,
+    ``hour_from``, ``hour_to``) with a member cell, ``day_type`` = ``pool``, never across stops or hours, whose
+    same-date cross-products the sums do not hold. ``n_days``, ``n_headways`` and ``rider_s`` are summed; mean, even
+    wait and shares are weighted by ``rider_s``; the interval comes from ``POOL_SUM_COLUMNS``; percentiles are read
+    from the pooled ``WAIT_BIN_S`` histogram, linear within a bin, so within one bin of the pool computed whole.
+    ``n_headways`` counts a headway once per member it has pieces in, which only an hour range holding both 23:00
+    and 00:00 can do.
+
+    Returns ``WAIT_CELL_COLUMNS`` and ``WAIT_HISTOGRAM_COLUMNS`` sorted by STOP_KEY, source, hour_from, hour_to
+    (histogram: then bin_start_s), and the QA table (``WAIT_QA_COLUMNS``) of stages ``wait_pool`` (member cells in,
+    pool cells out) and ``wait_pool_members`` (pool cells in, those with every member out; all are returned), one
+    row per route of ``cells`` at least. Raises ``ValueError`` on a missing column, a null in a member row, a bad
+    pool or members, a repeated cell key (two windows' cells cannot be told apart), a member cell whose histogram
+    shares do not sum to 1, or a member histogram row without a cell.
+    """
+    missing = [c for c in WAIT_CELL_COLUMNS if c not in cells.columns]
+    if missing:
+        hint = ""
+        if set(missing) <= set(POOL_SUM_COLUMNS):
+            hint = ": cells written before specs/pooled-wait-cells.md, rerun scripts/route_waits.py"
+        raise ValueError(f"pool_cells: cells needs columns {missing}{hint}")
+    _check_columns(histogram, WAIT_HISTOGRAM_COLUMNS, [], "pool_cells histogram")
+    members = _pool_members(pool, members)
+
+    not_null = CELL_KEY + ["n_days", "n_headways", "rider_s", "mean_wait_s", "even_wait_s"] + SHARE_COLUMNS + POOL_SUM_COLUMNS
+    c = _member_rows(cells, members, not_null, "pool_cells cells")
+    h = _member_rows(histogram, members, CELL_KEY + ["bin_start_s", "share"], "pool_cells histogram")
+    if c.duplicated(CELL_KEY).any():
+        raise ValueError("pool_cells: two cells share a key (one window passed twice, or the cells of two windows)")
+    shares = h.groupby(CELL_KEY, sort=False)["share"].sum().reset_index()
+    joined = c[CELL_KEY].merge(shares, on=CELL_KEY, how="outer", indicator=True, sort=False)
+    if (joined["_merge"] == "right_only").any():
+        raise ValueError("pool_cells: histogram rows of a member day type have no cell")
+    off = ~((joined["share"].fillna(0.0) - 1.0).abs() <= _CDF_TOLERANCE)
+    if off.any():
+        raise ValueError(f"pool_cells: histogram shares of {int(off.sum())} cells do not sum to 1 (rows missing or repeated)")
+
+    if len(cells) == 0:
+        return _empty_cells(), _empty_histogram(), _empty_qa()
+    routes = sorted(_strings(cells["route"].dropna().to_numpy()).unique())
+    key = STOP_KEY + ["source", "hour_from", "hour_to"]
+    if len(c) == 0:
+        qa = _stage_qa(STAGE_POOL, routes, {}, {}, np.array([], dtype=object), np.array([], dtype=object), POOL_REASONS)
+        qa += _stage_qa(STAGE_POOL_MEMBERS, routes, {}, {}, np.array([], dtype=object), np.array([], dtype=object),
+                        POOL_MEMBER_REASONS)
+        return _empty_cells(), _empty_histogram(), _qa_frame(qa)
+
+    # Method 3: one pool cell per group, numbered in output order
+    group = c.groupby(key, sort=True).ngroup().to_numpy()
+    _, first, n_members = np.unique(group, return_index=True, return_counts=True)
+    n = len(first)
+
+    def total(values: np.ndarray) -> np.ndarray:
+        return np.bincount(group, weights=values, minlength=n)
+
+    # Method 4: additive columns and the interval
+    rider_i = c["rider_s"].to_numpy(dtype="float64")
+    mean_i = c["mean_wait_s"].to_numpy(dtype="float64")
+    rider = total(rider_i)
+    mean_wait = total(rider_i * mean_i) / rider
+    shift = mean_i - mean_wait[group]  # R_i - R'
+    rider_sq_i = c["sum_rider_sq"].to_numpy(dtype="float64")
+    rider_resid_i = c["sum_rider_resid"].to_numpy(dtype="float64")
+    ss = total(c["sum_resid_sq"].to_numpy(dtype="float64") + 2 * shift * rider_resid_i + shift**2 * rider_sq_i)
+    n_days = total(c["n_days"].to_numpy()).astype("int64")
+    half = np.full(n, np.nan)  # NaN for one day (ADR-018 point 1), as in wait_cells
+    many = n_days > 1
+    t = stats.t.ppf((1 + WAIT_INTERVAL_LEVEL) / 2, n_days[many] - 1)
+    half[many] = t * np.sqrt(n_days[many] / (n_days[many] - 1) * ss[many]) / rider[many]
+
+    out = c.loc[first, STOP_KEY + ["source"]].reset_index(drop=True)
+    out["day_type"] = _strings([pool] * n)
+    out["hour_from"] = c["hour_from"].to_numpy()[first]
+    out["hour_to"] = c["hour_to"].to_numpy()[first]
+    out["n_days"] = n_days
+    out["n_headways"] = total(c["n_headways"].to_numpy()).astype("int64")
+    out["rider_s"] = rider
+    out["mean_wait_s"] = mean_wait
+    out["mean_wait_lo_s"] = np.where(many, np.maximum(0.0, mean_wait - half), np.nan)
+    out["mean_wait_hi_s"] = np.where(many, mean_wait + half, np.nan)
+    out["even_wait_s"] = rider / total(rider_i / c["even_wait_s"].to_numpy(dtype="float64"))
+    for col in SHARE_COLUMNS:
+        out[col] = total(rider_i * c[col].to_numpy(dtype="float64")) / rider
+    out["sum_resid_sq"] = ss
+    out["sum_rider_sq"] = total(rider_sq_i)
+    out["sum_rider_resid"] = total(rider_resid_i + shift * rider_sq_i)
+
+    # Method 5: rider seconds per pool cell and bin, then percentiles from that histogram
+    of_cell = c[CELL_KEY].assign(_g=group, _r=rider_i)
+    rows = h[CELL_KEY + ["bin_start_s", "share"]].merge(of_cell, on=CELL_KEY, how="inner", sort=False)
+    g = rows["_g"].to_numpy()
+    k = rows["bin_start_s"].to_numpy(dtype="int64") // WAIT_BIN_S
+    mass_i = rows["share"].to_numpy(dtype="float64") * rows["_r"].to_numpy()
+    n_bins = np.zeros(n, dtype="int64")
+    np.maximum.at(n_bins, g[mass_i > 0], k[mass_i > 0] + 1)
+    start = np.cumsum(n_bins) - n_bins
+    inside = k < n_bins[g]  # leaves out zero-share rows past the last positive bin
+    mass = np.bincount(start[g[inside]] + k[inside], weights=mass_i[inside], minlength=int(n_bins.sum()))
+    bin_cell = np.repeat(np.arange(n), n_bins)
+    bin_k = np.arange(len(mass)) - start[bin_cell]
+    cum = pd.Series(mass).groupby(bin_cell).cumsum().to_numpy()
+    for col, q in zip(QUANTILE_COLUMNS, WAIT_QUANTILES):
+        target = q * rider
+        reached = cum >= target[bin_cell] - _CDF_TOLERANCE * rider[bin_cell]
+        j = np.minimum.reduceat(np.where(reached, np.arange(len(cum)), len(cum)), start)  # first bin that reaches q
+        step = np.clip((target - (cum[j] - mass[j])) / mass[j], 0.0, 1.0)  # a first-reaching bin has mass
+        out[col] = (bin_k[j] + step) * WAIT_BIN_S
+    for col in WAIT_CELL_COLUMNS[len(STOP_KEY) + 2:]:
+        out[col] = out[col].astype("int64" if col in _INT_COLUMNS else "float64")
+
+    hist = out.loc[bin_cell, CELL_KEY].reset_index(drop=True)
+    hist["bin_start_s"] = (bin_k * WAIT_BIN_S).astype("int64")
+    hist["share"] = mass / rider[bin_cell]
+
+    # Method 6: QA per route of cells
+    member_routes = c["route"].to_numpy()
+    member_reason = np.where(pd.Series(group).duplicated().to_numpy(), REASON_MERGED_INTO_POOL, "")
+    pool_routes = out["route"].to_numpy()
+    pool_reason = np.where(n_members < len(members), REASON_MISSING_MEMBER, "")
+    cells_in = c.groupby("route").size().to_dict()
+    pools = out.groupby("route").size().to_dict()
+    complete = out[pool_reason == ""].groupby("route").size().to_dict()
+    qa = _stage_qa(STAGE_POOL, routes, cells_in, pools, member_reason, member_routes, POOL_REASONS)
+    qa += _stage_qa(STAGE_POOL_MEMBERS, routes, pools, complete, pool_reason, pool_routes, POOL_MEMBER_REASONS)
+    return out[WAIT_CELL_COLUMNS], hist[WAIT_HISTOGRAM_COLUMNS], _qa_frame(qa)

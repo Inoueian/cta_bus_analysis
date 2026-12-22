@@ -66,6 +66,13 @@ def test_day_types():
     assert cal.DAY_TYPES == ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "holiday")
 
 
+def test_wait_day_pools():
+    # Pins: specs/pooled-wait-cells.md Method 7; Thresholds, WAIT_DAY_POOLS.
+    assert cal.WAIT_DAY_POOLS == {"Tue-Thu": ("Tue", "Wed", "Thu")}
+    for pool, members in cal.WAIT_DAY_POOLS.items():
+        assert pool not in cal.DAY_TYPES and all(m in cal.DAY_TYPES for m in members)
+
+
 def test_known_gaps_are_tz_aware_utc_and_filtered_by_feed():
     index = json.loads(DAY_INDEX.read_text())
     gaps = cal.known_gaps(index)
