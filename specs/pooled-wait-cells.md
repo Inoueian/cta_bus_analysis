@@ -32,7 +32,7 @@ serving and comparison items take their pools from this function (TODO.md).
 | Pool cells | `cta.waits.pool_cells(cells, histogram, pool: str, *, members: tuple[str, ...] \| None = None) -> (pool_cells, pool_histogram, qa)` | `WAIT_CELL_COLUMNS` and `WAIT_HISTOGRAM_COLUMNS` with dtypes as `wait_cells` returns them (ids, `source` and `day_type` str; hours and counts int64; the rest float64); `day_type` holds `pool`, a value outside `DAY_TYPES`, so pool cells and day cells concatenate into one frame (ADR-021 point 2). QA: `WAIT_QA_COLUMNS`, stages `STAGE_POOL = "wait_pool"` (rows are member cells: in, the cells whose `day_type` is a member; out, the pool cells; reason `REASON_MERGED_INTO_POOL = "merged_into_pool"`) and `STAGE_POOL_MEMBERS = "wait_pool_members"` (rows are pool cells: out, those holding a cell of every member; reason `REASON_MISSING_MEMBER = "missing_member_day_type"`; every pool cell is returned all the same) | pool cells: one row per (STOP_KEY, `source`, `hour_from`, `hour_to`) with at least one member cell, sorted by STOP_KEY, `source`, `hour_from`, `hour_to`. Histogram: one row per pool cell and `WAIT_BIN_S` bin from 0 to its last bin with a positive share, zeros between kept, shares summing to 1, sorted likewise then by `bin_start_s`. QA: per stage, one row per route of `cells` and reason (`cta.qa.qa_rows`), a route with no member cell getting one row with 0 in and 0 out; rows ordered by stage (`wait_pool`, then `wait_pool_members`), then route in sorted string order; `cells` with no rows gives an empty QA table |
 | Pool day lists | `cta.calendar.WAIT_DAY_POOLS = {"Tue-Thu": ("Tue", "Wed", "Thu")}` | dict, str → tuple of `DAY_TYPES` values | one entry per adopted pool |
 | QA baseline case | `cta.qa_baseline.FIXTURE_CASES["waits_pool_routes8_65_66"]` (Method 8) | `BASELINE_COLUMNS`, key = route | — |
-| Docs | `cta/__init__.py`: the `waits` line names `pool_cells` and the three sums, the `calendar` line names `WAIT_DAY_POOLS`. `cta/waits.py` module docstring: "sources and day types are never pooled (ADR-017)" → `wait_cells` never pools; `pool_cells` builds a pool from stored day cells (ADR-021). `docs/playbook.md` pattern "Compute rider waits at a stop": "Cells are never pooled; a Mon to Thu figure pools day cells itself: … quantiles are not (ADR-017 consequences)" → call `cta.waits.pool_cells` (interval included, quantiles within one bin, never across stops or hours). `specs/wait-time-distribution.md` Outputs, "Wait cells" row: the schema gains `POOL_SUM_COLUMNS`, citing this spec (ADR-021 Consequences). TODO.md Phase 1 Next, "Wait profiles by hour and stop by stop": "its interval needs the per-cell sums of the pooled-cells item above, so until that lands the notebook takes it from per-date rows … or shows the pool without one" → the notebook pools with `cta.waits.pool_cells` on a `cells.parquet` rerun with the sums (the all-stops mean still needs per-date rows); this item closes (`/todo`). A dated `docs/` QA note (`/finding`, `kind:qa`) with the fixture QA tables and the real-data check's result (end of Method) | — | — |
+| Docs | `cta/__init__.py`: the `waits` line names `pool_cells` and the three sums, the `calendar` line names `WAIT_DAY_POOLS`. `cta/waits.py` module docstring: "Two steps, each with a QA table" → three, with a `pool_cells` bullet (stages `wait_pool` and `wait_pool_members`); "sources and day types are never pooled (ADR-017)" → `wait_cells` never pools; `pool_cells` builds a pool from stored day cells (ADR-021). `cta/calendar.py`: the module docstring's "Day types" paragraph names `WAIT_DAY_POOLS` (ADR-021); `DAY_TYPES`' comment "ADR-017 point 1: no days pooled" → each day type is one kind of day, and pools are `WAIT_DAY_POOLS` (ADR-021). `docs/playbook.md` pattern "Compute rider waits at a stop": "Cells are never pooled; a Mon to Thu figure pools day cells itself: … quantiles are not (ADR-017 consequences)" → call `cta.waits.pool_cells` (interval included, quantiles within one bin, never across stops or hours). `specs/wait-time-distribution.md` Outputs, "Wait cells" row: the schema gains `POOL_SUM_COLUMNS`, citing this spec (ADR-021 Consequences). TODO.md Phase 1 Next, "Wait profiles by hour and stop by stop": "its interval needs the per-cell sums of the pooled-cells item above, so until that lands the notebook takes it from per-date rows … or shows the pool without one" → the notebook pools with `cta.waits.pool_cells` on a `cells.parquet` rerun with the sums (the all-stops mean still needs per-date rows). The pooled-cells item moves to Done (`/todo`). A dated `docs/` QA note (`/finding`, `kind:qa`) with the fixture QA tables and the real-data check's result (end of Method) | — | — |
 
 ## Method
 
@@ -45,8 +45,8 @@ counts rows it still returns (Method 6); `cta/qa_baseline.py` `_waits_case` for 
 
 Use pandas and numpy, as `wait_cells` does. On the fixture test's input (15,095 member cells, 368,067 histogram rows)
 `pool_cells` takes under 5 s. At the note's scale (the 62,892 cells and 2,274,469 histogram rows of one routes 8 and 66
-all-hours run over `COMPARISON_WINDOW`) it takes under 30 s; `/implement` measures both and reports them (the real-data
-check below).
+all-hours run over 2026-03-23 to 07-27, `COMPARISON_WINDOW` of `specs/wait-time-real-data.md`) it takes under 30 s;
+`/implement` measures both and reports them (the real-data check below).
 
 1. **Cell sums.** In `wait_cells` Method 7, compute two more sums per cell from the same per-(cell, date) frame that
    gives `ss`: Σx_d² and Σx_d·(M_d − R·x_d), with M_d − R·x_d the `resid` already there. Write them with `ss` as
@@ -66,6 +66,8 @@ check below).
    - two member rows of `cells` share a CELL_KEY. That is one window's cells passed twice, or the cells of two windows.
      Cells carry no dates, so the function cannot tell disjoint windows from overlapping ones and refuses both (ADR-021
      point 1: "over disjoint dates and refuses any other"; Open question 2);
+   - two member rows of `histogram` share a CELL_KEY and `bin_start_s`: a histogram passed twice beside cells passed
+     once, which would give the member shares summing to 2;
    - a member cell has no histogram row, or a histogram row of a member day type has no cell in `cells`.
 
    Ids, `source` and `day_type` may come in as `str` or `object`; they go out as `str`. `cells` with no rows gives
@@ -149,7 +151,7 @@ None new: `tests/fixtures/mansueto_2025-10-14_routes8_65_66.parquet` and
 `tests/fixtures/mansueto_2025-12-02_routes8_65_66.parquet` (both Tuesdays, each cut by Chicago calendar day) with
 `tests/fixtures/getpatterns/`, plus hand-built frames. The new `/qa` case is recorded with `--record` (a new case).
 
-How the unmarked numbers were obtained, on 2026-12-21:
+How the unmarked numbers were obtained, on 2026-12-21 (the one-member case of `test_pool_quantiles` on 2026-12-22):
 
 - Fixture counts, the `525` cell and the 217,981 histogram rows were measured on the committed fixtures by a scratch
   pandas prototype, not committed. It builds each day through `tests/test_waits.py` `_build(day, None)`,
@@ -210,10 +212,13 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
   - `WAIT_CELL_COLUMNS[-3:]` → `POOL_SUM_COLUMNS`; V2's cells pass `_assert_cells_schema` (the sums float64). *Pins:*
     Outputs.
 - [ ] `test_pool_inputs` (hand-built; Method 2), in turn:
-  - V1's cells without `POOL_SUM_COLUMNS` → `ValueError` whose message names `sum_resid_sq`. *Pins:* Method 2. *Catches:*
-    NaN intervals from a `cells.parquet` written before this spec.
+  - V1's cells without `POOL_SUM_COLUMNS` → `ValueError` whose message names `sum_resid_sq` and
+    `scripts/route_waits.py`. *Pins:* Method 2. *Catches:* NaN intervals from a `cells.parquet` written before this
+    spec.
   - V1's cells and histogram each concatenated with themselves → `ValueError`. *Pins:* Method 2. *Catches:* `n_days` 6
     and an interval narrowed by counting each date twice.
+  - V1's cells once and its histogram concatenated with its own `Tue` rows → `ValueError`. *Pins:* Method 2, a repeated
+    histogram row. *Catches:* pooled shares summing to more than 1.
   - every 10 min from 07:00 to 08:00 on Tue 12-02 and on Tue 12-09, cut into cells by two calls,
     `wait_cells(start=end="2025-12-02")` and `wait_cells(start=end="2025-12-09")` → each call's cells pool alone (one
     pool cell, `n_days` 1); the two concatenated → `ValueError`. *Pins:* Method 2. *Catches:* pooling windows whose
@@ -223,8 +228,9 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
     `ValueError`. *Pins:* Method 2. *Catches:* a pool named like a day type, or a published pool name on other days.
   - V1's histogram without its `Wed` rows → `ValueError`; V1's histogram plus one `Tue` row at hour 9 (no such cell) →
     `ValueError`. *Pins:* Method 2. *Catches:* quantiles read from a partial histogram.
-  - V1's cells with NaN, in turn, in `rider_s`, `mean_wait_s` and `sum_rider_sq`, and None in `stop_id` → `ValueError`.
-    *Pins:* Method 2. *Catches:* a NaN mean or interval spreading into the pool.
+  - V1's cells with NaN, in turn, in `rider_s`, `mean_wait_s` and `sum_rider_sq`, and None in `stop_id`; V1's histogram
+    with NaN in one `Tue` `share` → each `ValueError`. *Pins:* Method 2. *Catches:* a NaN mean, interval or quantile
+    spreading into the pool.
   - V1's cells and histogram with ids, `source` and `day_type` cast to `object` → the same pool frames as from `str`,
     dtypes checked. *Pins:* Method 2.
   - the cells and histogram of `wait_cells` on no headways → empty pool frames with `WAIT_CELL_COLUMNS` and
@@ -331,8 +337,7 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
   interval: those need per-date rows (note, "Derived, not measured here").
 - Pooling windows of the same day type: cells carry no dates (Open question 2); adding dates to cells.
 - Deduplicating `n_headways` across member day types; copying a member's exact quantiles (Open question 3); intervals on
-  quantiles or shares;
-  a finer histogram to tighten pooled quantiles.
+  quantiles or shares; a finer histogram to tighten pooled quantiles.
 - Travel-time pools (ADR-021 point 4); the archive re-test of the pool (ADR-021 point 5).
 - Editing DECISIONS.md (the owner's); the wait-profile notebook itself; rewriting `data/` outputs
   from tests (Rule 4); any change to `headways`, to `wait_cells` beyond Method 1, to `cta.views` or to an adapter.
