@@ -65,7 +65,7 @@ check below).
      given and differs from its entry;
    - two member rows of `cells` share a CELL_KEY. That is one window's cells passed twice, or the cells of two windows.
      Cells carry no dates, so the function cannot tell disjoint windows from overlapping ones and refuses both (ADR-021
-     point 1: "over disjoint dates and refuses any other");
+     point 1: "over disjoint dates and refuses any other"; Open question 2);
    - a member cell has no histogram row, or a histogram row of a member day type has no cell in `cells`.
 
    Ids, `source` and `day_type` may come in as `str` or `object`; they go out as `str`. `cells` with no rows gives
@@ -93,13 +93,13 @@ check below).
    exactly unless a headway has pieces in two member day types inside one hour range, which needs a range holding both
    23:00 and 00:00, that is (0, 24): there a headway across midnight counts once per member. Cells carry no headway
    ids, so the sum stands and the acceptance tests pin the difference.
-5. **Histogram and quantiles.** For each pool cell and `WAIT_BIN_S` bin from 0 to the last bin any member has, the share is
-   Σ_i share_i,b·`rider_s`_i / Σ `rider_s`_i, a member without that bin adding 0. Read each `p<q>_wait_s` of
-   `WAIT_QUANTILES` from this histogram: the smallest w whose pooled CDF reaches q, the CDF linear within each bin (waits
-   spread evenly over a bin). A cumulative mass within `_CDF_TOLERANCE` × `rider_s` of the target counts as reaching it,
-   and on a flat stretch (zero bins) the quantile is its lower end, as `_quantiles` does. Shares come from Method 4, not
-   from the histogram. The quantiles land within one bin of those computed whole (note: 6.24 s at most in daytime,
-   54.3 s at any hour).
+5. **Histogram and quantiles.** For each pool cell and `WAIT_BIN_S` bin from 0 to the last bin any member has, the share
+   is Σ_i share_i,b·`rider_s`_i / Σ `rider_s`_i, a member without that bin adding 0. Read each `p<q>_wait_s` of
+   `WAIT_QUANTILES` from this histogram, in every pool cell, those with one member included (Open question 3): the
+   smallest w whose pooled CDF reaches q, the CDF linear within each bin (waits spread evenly over a bin). A cumulative
+   mass within `_CDF_TOLERANCE` × `rider_s` of the target counts as reaching it, and on a flat stretch (zero bins) the
+   quantile is its lower end, as `_quantiles` does. Shares come from Method 4, not from the histogram. The quantiles
+   land within one bin of those computed whole (note: 6.24 s at most in daytime, 54.3 s at any hour).
 6. **QA.** Per route of `cells`, in sorted order, with `_stage_qa`:
    - stage `wait_pool`: rows in, the route's member cells; rows out, its pool cells; `merged_into_pool` = rows in − rows
      out, the member cells folded into a pool cell beside another member (as the Mansueto `dedup` stage counts
@@ -278,6 +278,10 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
   - V5 → hour-7 histogram of one bin, `bin_start_s` 0, share 1; `p50` 30, `p75` 45, `p90` 54, `p95` 57, read linearly
     within the bin, against 15, 22.5, 27 and 28.5 whole: each within `WAIT_BIN_S`. *Pins:* Method 5, quantiles from the
     pooled histogram. *Catches:* copying or averaging the members' exact quantiles.
+  - V5's Tuesday alone (every 30 s from 07:00 to 08:00 on Tue 12-02) → one hour-7 pool cell with one member, `n_days` 1,
+    histogram of one bin (`bin_start_s` 0, share 1), `p50` 30, `p75` 45, `p90` 54, `p95` 57, against the `Tue` cell's
+    own 15, 22.5, 27 and 28.5. *Pins:* Method 5, one rule for every pool cell (Open question 3). *Catches:* copying a
+    one-member pool cell's quantiles from its member.
   - V2 → the pool histogram equal to the whole cell's (same bins, shares ± 1e-9), and `p50` to `p95` 407.14, 693.75,
     1,005 and 1,177.5, equal to the whole cell's. *Pins:* Method 5. *Catches:* dropping the bins a shorter member lacks.
   - each case above → shares sum to 1 per pool cell, and bins run from 0 to the last positive one. *Pins:* Method 5;
@@ -325,8 +329,9 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
   decides); computing `Tue-Thu` as a ninth day type from headways (ADR-021's first draft, replaced by its revision).
 - Pools across stops, directions, routes, sources or hour ranges, such as a rider-weighted mean over all stops with an
   interval: those need per-date rows (note, "Derived, not measured here").
-- Pooling windows of the same day type: cells carry no dates (Open questions); adding dates to cells.
-- Deduplicating `n_headways` across member day types; copying a member's exact quantiles; intervals on quantiles or shares;
+- Pooling windows of the same day type: cells carry no dates (Open question 2); adding dates to cells.
+- Deduplicating `n_headways` across member day types; copying a member's exact quantiles (Open question 3); intervals on
+  quantiles or shares;
   a finer histogram to tighten pooled quantiles.
 - Travel-time pools (ADR-021 point 4); the archive re-test of the pool (ADR-021 point 5).
 - Editing DECISIONS.md (the owner's); the wait-profile notebook itself; rewriting `data/` outputs
@@ -340,15 +345,22 @@ V3 to V5 pool with `pool="Tue-Wed"`, `members=("Tue", "Wed")`.
 
 ## Open questions
 
-1. Resolved by the owner 2026-12-21: **ADR-021 is accepted**, so `WAIT_DAY_POOLS` lands with `Tue-Thu` as written (the
-   other option was an empty dict, with every caller passing `members`).
-2. ADR-021's Consequences say the function also serves "any union of … windows over disjoint dates". This spec refuses a
-   repeated cell key, which rules windows out, because cells carry no dates and the function cannot tell disjoint windows
-   from overlapping ones. Pooling windows would need each cell's dates (its first and last Chicago date, say) and is
-   left to a later spec, if the Phase 2 serving item pools stored windows. Confirm the narrowing. ADR-021, now
-   Accepted, requires disjoint dates and refuses any other pool; refusing windows until cells carry dates is a stricter
-   reading of that, not a reversal, and its Consequences line on windows would then wait for that later spec.
-3. ADR-021 reads a pool's quantiles from the members' histograms summed. For a pool cell with one member, that is up to
-   one bin off the member's own exact quantiles: the note's worst cases, 54.3 s, are one-date overnight cells with
-   waits under 10 s. Copying the member's quantiles when a pool cell has one member would make such a cell equal its
-   member in every column. This spec follows the ADR, one rule for every pool cell. Keep that, or copy?
+None open. The owner answered all three on 2026-12-21 and 2026-12-22.
+
+1. **ADR-021 is accepted** (2026-12-21), so `WAIT_DAY_POOLS` lands with `Tue-Thu` as written. The other option was an
+   empty dict, with every caller passing `members`.
+2. **Pools of windows are refused for now** (2026-12-22). ADR-021's Consequences say the function also serves "any union
+   of … windows over disjoint dates". This spec refuses a repeated cell key, which rules windows out: cells carry no
+   dates, so the function cannot tell disjoint windows from overlapping ones, or one window's cells passed twice, and an
+   overlap counts its dates twice in `n_days`, the mean and the interval without any error. ADR-021's Decision requires
+   disjoint dates and refuses any other pool, so this is a stricter reading of it, not a reversal. Pooling windows
+   needs each cell's dates (its first and last Chicago date, say), a change to the cell schema and an overlap check, and
+   is left to a later spec, if the Phase 2 serving item or the Phase 3 refresh builds windows from stored cells. Windows
+   of different sources never pool in any case: `source` is in the key.
+3. **One quantile rule for every pool cell** (2026-12-22). A pool cell with one member reads its quantiles from the
+   pooled histogram like any other, up to one bin off its member's exact quantiles, as ADR-021's Decision says;
+   copying the member's was declined. The error comes from cells with little rider time, not from the member count:
+   on the fixture pool of Method 8 (measured 2026-12-21 with a scratch prototype of Methods 4 and 5), the largest
+   quantile difference from the pool computed whole is 45.5 s in one-member cells and 37.4 s in two-member cells (a
+   daytime cell of 9 headways), so copying would fix only part of it. A finer histogram or stored exact quantile points
+   is the fix if overnight quantiles come to matter, and is out of scope here.
