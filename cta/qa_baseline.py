@@ -93,16 +93,23 @@ def _routes_8_65_66_pids() -> list[str]:
     return [str(p["pid"]) for p in data["pids"] if p.get("getpatterns_ok")]
 
 
-def _waits_case(day: str = WAITS_DAY) -> pd.DataFrame:
-    """Wait QA on the routes 8, 65, 66 fixture day: its Mansueto view (committed stop windows) through
-    ``views.one_source_per_day``, ``waits.headways`` with default keywords and ``waits.wait_cells`` for ``day``
-    (specs/wait-time-distribution.md, Outputs); key = route."""
+@functools.lru_cache(maxsize=None)
+def waits_headways(day: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Headways and their QA on the routes 8, 65, 66 fixture of ``day``: its Mansueto view (committed stop windows)
+    through ``views.one_source_per_day`` and ``waits.headways`` with default keywords. Cached per day: callers do not
+    modify what it returns."""
     pids = _routes_8_65_66_pids()
     stops = bustracker.pattern_stops_table(pids, GETPATTERNS_DIR)
     end = str(pd.Timestamp(day).date() + pd.Timedelta(days=1))
     view, _ = views.run_level_from_mansueto_with_qa(pids, parquet_dir=FIXTURES, pattern_stops=stops, start=day, end=end)
     view, _ = views.one_source_per_day(view)
-    headways, qa = waits.headways(view, stops)
+    return waits.headways(view, stops)
+
+
+def _waits_case(day: str = WAITS_DAY) -> pd.DataFrame:
+    """Wait QA on the routes 8, 65, 66 fixture day: ``waits_headways`` and ``waits.wait_cells`` for ``day``
+    (specs/wait-time-distribution.md, Outputs); key = route."""
+    headways, qa = waits_headways(day)
     _, _, qa_cells = waits.wait_cells(headways, start=day, end=day)
     return pd.concat([qa, qa_cells], ignore_index=True).rename(columns={"route": "key"})
 
