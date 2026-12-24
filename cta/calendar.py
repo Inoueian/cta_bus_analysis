@@ -14,7 +14,8 @@ Friday, the Friday before a Saturday holiday and the Monday after a Sunday one, 
 weekend date itself keeps its weekday (2026-07-04 is a Saturday, 2026-07-03 the holiday). Changing it is Rule 2.
 
 Day types (ADR-017, ADR-019): ``DAY_TYPES`` and ``day_type`` give each date its cell of the wait and travel-time
-distributions, ``holiday`` before the weekday. ``RETIRED_PID_FREE_FROM`` is the first service date per route from
+distributions, ``holiday`` before the weekday. ``WAIT_DAY_POOLS`` names the adopted pools of day types for rider waits and their
+member days; a date keeps its one day type (ADR-021). ``RETIRED_PID_FREE_FROM`` is the first service date per route from
 which no run is known missing under a retired pid (specs/wait-time-distribution.md).
 
 Source coverage: ``source_coverage`` declares which service dates each source covers, from the constants
@@ -81,7 +82,8 @@ _RAW_META_NAME = re.compile(r"^(\d{4}-\d{2}-\d{2})\.meta\.json$")
 KNOWN_GAP_COLUMNS = ["start", "end", "feeds", "note"]
 
 DAY_TYPE_HOLIDAY = "holiday"
-DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", DAY_TYPE_HOLIDAY)  # ADR-017 point 1: no days pooled; holiday before the weekday (ADR-019)
+DAY_TYPES = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", DAY_TYPE_HOLIDAY)  # ADR-017 point 1: each day type is one kind of day, pools are WAIT_DAY_POOLS (ADR-021); holiday before the weekday (ADR-019)
+WAIT_DAY_POOLS = {"Tue-Thu": ("Tue", "Wed", "Thu")}  # ADR-021 point 1: Tue to Thu's true spread in mean wait is 0% to 3.9% against one weekday's noise of 4.9% to 6.2%; Monday and Friday stay their own (docs/2026-12-08-routes-8-65-66-waits.md)
 OBSERVED_SUFFIX = " (observed)"  # ADR-019 point 3: a weekend holiday's moved date
 RETIRED_PID_FREE_FROM = {"65": "2026-07-01", "66": "2025-07-01"}  # first month with rows under retired pids < 0.5% (65: 1.55% in 2026-06; 66: 0.97% in 2025-06; route 8 <= 0.44% throughout, no cut): docs/2026-11-15-routes-8-65-66-run-level-qa.md; owner 2026-11-30
 

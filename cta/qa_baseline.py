@@ -38,6 +38,7 @@ PID_6410 = ["6410"]  # on mansueto_6410_last30d.parquet
 ROUTES_8_65_66_PIDS = REPO_ROOT / "notebooks" / "routes_8_65_66_pids.json"
 RAW_DAY = "2026-10-22"  # mansueto_raw_2026-10-22_michigan.csv.gz
 WAITS_DAY = "2025-12-02"  # mansueto_2025-12-02_routes8_65_66.parquet (specs/wait-time-distribution.md, Fixtures)
+POOL_STAND_IN_DAY = "2025-10-14"  # mansueto_2025-10-14_routes8_65_66.parquet, read as a Wed by the pool case
 
 BASELINE_COLUMNS = ["case", "key"] + QA_COLUMNS
 ROW_KEY = ["case", "key", "stage", "reason"]
@@ -93,18 +94,39 @@ def _routes_8_65_66_pids() -> list[str]:
     return [str(p["pid"]) for p in data["pids"] if p.get("getpatterns_ok")]
 
 
-def _waits_case(day: str = WAITS_DAY) -> pd.DataFrame:
-    """Wait QA on the routes 8, 65, 66 fixture day: its Mansueto view (committed stop windows) through
-    ``views.one_source_per_day``, ``waits.headways`` with default keywords and ``waits.wait_cells`` for ``day``
-    (specs/wait-time-distribution.md, Outputs); key = route."""
+@functools.lru_cache(maxsize=None)
+def waits_headways(day: str) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Headways and their QA on the routes 8, 65, 66 fixture of ``day``: its Mansueto view (committed stop windows)
+    through ``views.one_source_per_day`` and ``waits.headways`` with default keywords. Cached per day: callers do not
+    modify what it returns."""
     pids = _routes_8_65_66_pids()
     stops = bustracker.pattern_stops_table(pids, GETPATTERNS_DIR)
     end = str(pd.Timestamp(day).date() + pd.Timedelta(days=1))
     view, _ = views.run_level_from_mansueto_with_qa(pids, parquet_dir=FIXTURES, pattern_stops=stops, start=day, end=end)
     view, _ = views.one_source_per_day(view)
-    headways, qa = waits.headways(view, stops)
+    return waits.headways(view, stops)
+
+
+def _waits_case(day: str = WAITS_DAY) -> pd.DataFrame:
+    """Wait QA on the routes 8, 65, 66 fixture day: ``waits_headways`` and ``waits.wait_cells`` for ``day``
+    (specs/wait-time-distribution.md, Outputs); key = route."""
+    headways, qa = waits_headways(day)
     _, _, qa_cells = waits.wait_cells(headways, start=day, end=day)
     return pd.concat([qa, qa_cells], ignore_index=True).rename(columns={"route": "key"})
+
+
+def _waits_pool_case() -> pd.DataFrame:
+    """Pool QA on the two routes 8, 65, 66 fixture days (specs/pooled-wait-cells.md Method 8); key = route. Both are
+    Tuesdays, so the first day's cells stand in as ``Wed``."""
+    cells, hists = [], []
+    for day, label in ((POOL_STAND_IN_DAY, "Wed"), (WAITS_DAY, "Tue")):
+        headways, _ = waits_headways(day)
+        c, h, _ = waits.wait_cells(headways, start=day, end=day)
+        cells.append(c.assign(day_type=label))
+        hists.append(h.assign(day_type=label))
+    _, _, qa = waits.pool_cells(pd.concat(cells, ignore_index=True), pd.concat(hists, ignore_index=True), "Tue-Wed",
+                                members=("Tue", "Wed"))
+    return qa.rename(columns={"route": "key"})
 
 
 FIXTURE_CASES = {
@@ -114,6 +136,7 @@ FIXTURE_CASES = {
     "mansueto_raw": _mansueto_raw_case,
     "mansueto_2025_10_14_routes8_65_66": lambda: _mansueto_case(_routes_8_65_66_pids(), day="2025-10-14"),  # specs/mansueto-stop-validity.md
     "waits_2025_12_02_routes8_65_66": _waits_case,  # specs/wait-time-distribution.md
+    "waits_pool_routes8_65_66": _waits_pool_case,  # specs/pooled-wait-cells.md
 }
 
 
