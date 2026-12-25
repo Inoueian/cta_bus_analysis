@@ -6,6 +6,9 @@ TODO.md Phase 1, "Wait profiles by hour and stop by stop". Until now waits were 
 19:59 (`docs/2026-11-20-routes-8-65-66-first-results.md`, `docs/2026-12-08-routes-8-65-66-waits.md`). This note reads every hour and
 every stop, and repeats the year-apart comparison at every stop served in both periods. Not for riders (ADR-002).
 
+**Corrected 2026-12-25:** route 65's rows here come from July 2026, when Mansueto's parquets lack about 1 daytime trip in 6, so they read too long; the
+notebook now reads March to May 2026 and splits the route by distance. See `docs/2026-12-25-route-65-missing-trips-and-before-during.md`.
+
 ## Measurement
 
 `notebooks/routes_8_65_66_wait_profiles.ipynb`, run end to end in a cloud container on 2026-12-24. The view was built with
