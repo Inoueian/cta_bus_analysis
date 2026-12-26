@@ -9,6 +9,63 @@ Statuses:
 - **Deprecated** — no longer in effect, not replaced
 
 ---
+## ADR-023: Phase 1 reads Mansueto's history from the raw pings through our imputation; the parquets become a cross-check
+Date: 2026-12-26
+Status: Accepted (amends ADR-009 and ADR-011; does not supersede either)
+
+### Context
+
+ADR-009 made the Mansueto raw day CSVs a bounded third source (declared from 2026-08-13) and kept the parquets as the history
+source. Two faults in the parquets were then found by accident: route 8 Saturdays from 2025-12-27 and route 65 weekdays from
+2026-06-08 (`docs/2026-12-09-mansueto-route-8-saturday-trips.md`, `docs/2026-12-25-route-65-missing-trips-and-before-during.md`).
+The comparison of the two (`docs/2026-12-25-mansueto-raw-vs-parquet.md`, `notebooks/mansueto_raw_vs_parquet.ipynb`) found that the
+parquets hold no trip the raw pings lack (0 of 13,691 runs on 20 days of 2026; main-pattern day counts within 0.99 to 1.03 over
+750 days outside the faults). The faults are trips dropped and trips merged under one run id, and route 65's also covers Sundays
+from 2026-06-07. Inside each trip's pings our imputation has 98.7% to 100.6% of Mansueto's arrivals, within a median 5 s. It has
+none before a trip's first ping or after its last, where Mansueto extrapolates (9% to 11% of its arrivals), so raw waits read long
+at the ends of a pattern and 0.21 to 0.46 min long at the other stops. A raw file exists for every day from 2024-07-08 to
+2026-07-27, and every hole in the raw files is a hole in the parquets too. The owner read the ends on 2026-12-26: Mansueto's
+extrapolation is unverified, not unwarranted, so results resting on it are flagged rather than taken at face value from either
+source. The owner chose the raw pings as the default on 2026-12-26.
+
+### Decision
+
+1. **Phase 1 reads the Mansueto history from the raw pings** (`source='mansueto_raw'`, `cta.views.run_level_from_mansueto_raw`),
+   not the parquets, on every date the raw files cover from 2024-07-08, the first day of the dated pattern stop tables. The
+   raw source's declared coverage in `cta/calendar.py` grows from 2026-08-13 to 2024-07-08 through 2026-10-27, with its
+   missing days declared. `SOURCE_PRIORITY` is unchanged (archive, raw CSVs, parquet), so on these dates the reader
+   (ADR-011 point 2) picks the raw pings. ADR-009 point 3 holds: the raw files are history, never freshness.
+2. **Stops come from the dated pattern stop tables** (archived GTFS, ADR-013, ADR-014), not from live `getpatterns`, which no
+   longer fits the history: on 2026-12-25 it serves route 8 back on Halsted (the viaduct has reopened, owner 2026-12-26) and new
+   route 66 westbound stops. Every pid in the raw pings of the Phase 1 windows gets a stop list, route 65's retired patterns
+   included.
+3. **Arrivals outside a trip's ping span** are added by a stated rule (bracketed by the vehicle's adjacent trips, or extrapolated
+   at the trip's speed with a cap) and labelled as extrapolated. A stop where most arrivals rest on that rule (under 95% of runs
+   observed between pings; 15 to 25 stops per direction at the ends of routes 8, 65 and 66) is extrapolation-dependent: any
+   result there, from either source, says so and is not read as a measurement.
+4. **ADR-015 applies to the raw view**: arrivals at stops the pings skipped on a day are dropped. The reviewed stop windows
+   (ADR-014, `notebooks/routes_8_65_66_stop_validity.json`) stay with the parquet adapter; on the raw view the dated tables
+   carry the same dates (schedule, checked against driving).
+5. **The parquets stay, as Mansueto's imputation**: a cross-check, the history before 2024-07-08, and the side quests. Their two
+   faults are declared in `cta/calendar.py` for whatever still reads them (TODO.md Later, "Block route 65's faulty Mansueto
+   dates", extended to route 8 Saturdays and route 65 Sundays).
+6. **Acceptance**: the rebuild spec reruns the comparison notebook. Checks 1 to 5 of its section 4 stay true (completeness,
+   arrivals inside the ping span, arrival times). Check 6, the median raw-minus-parquet stop wait at stops that are not
+   extrapolation-dependent, aims at 0.1 min once the raw view has its end arrivals; a residual over that is traced (the
+   `MAX_RAW_BRACKET_GAP_S` drops are the candidate) before route waits are published, and does not by itself reverse this ADR.
+
+### Consequences
+
+Phase 1 stops depending on a pipeline whose faults can only be found by comparison, and route 65 regains every date after
+2026-06-07 and its retired patterns. The Later items about the parquets' late-evening run ids and midnight duplicates matter only
+to what still reads them. In exchange we own the imputation: trip ends need a rule and a label, runs cut at local midnight (each
+file is a calendar day) need a decision in the rebuild spec, minute-truncated timestamps stay (playbook), and about 28.6 GB of
+raw files must be read once, keeping only the three routes' rows (about 110 MB). Pinned waits read from the parquets
+(`docs/2026-12-08-routes-8-65-66-waits.md`, ADR-018, ADR-021, ADR-022) are redone on the raw view by that spec. Fallback: if the
+rebuild cannot meet checks 1 to 5, Phase 1 returns to the parquets with route 65's retired patterns added from the dated tables
+to 2026-06-07, route 8 Saturdays from 2025-12-27 left out, and the end stops flagged the same way.
+
+---
 
 ## ADR-022: The wait interval's measured coverage on routes 8 and 66 holds the interval as it is
 Date: 2026-12-12
