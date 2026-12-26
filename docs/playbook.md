@@ -34,6 +34,7 @@ One line per note, newest first. `/finding` adds a line when it writes a note.
 
 | Note | Tags | One line |
 |---|---|---|
+| `2026-12-25-mansueto-raw-vs-parquet.md` | `kind:measurement source:mansueto source:bustracker stage:impute topic:metrics topic:calendar` | The parquets hold no trip the raw pings lack (0 of 13,691 runs on 20 days; day counts 0.99 to 1.03 over 750 days outside the faults). The two faults are missing and merged trips; route 65's covers Sundays from 2026-06-07. Our raw imputation matches Mansueto inside each trip's pings and lacks the 9% to 11% of arrivals outside them, so raw waits read long at the ends. Live `getpatterns` now serves route 8 back on Halsted |
 | `2026-12-25-route-65-missing-trips-and-before-during.md` | `kind:measurement source:mansueto source:archive source:gtfs stage:view topic:metrics topic:calendar` | Route 65's recurring hour-long gaps are trips missing from Mansueto's parquets (19 to 21 of about 125 a day from 2026-06-08); the raw pings show them running. On complete data, spring 2026 waits are 1.3 (E) and 1.8 (W) min longer than spring 2025, after a 17% schedule cut. Thinning the archive to 5-minute pings barely moves the first-stop penalty |
 | `2026-12-24-routes-8-65-66-wait-profiles.md` | `kind:measurement source:mansueto stage:view topic:metrics` | Waits by hour and by stop on routes 8, 65 and 66 (Mansueto, Tue to Thu). Route 66 westbound at 17:00: 2.2 min if evenly spaced, 5.2 actual, no better than midday. Waits grow along the route through bunching (66 W penalty 41% to 84%). Year apart, route 8 waits fell 0.3 to 0.9 min and route 66's moved 0.3 or less; the closed blocks have no comparable stops |
 | `2026-12-22-pooled-wait-cells-qa.md` | `kind:qa source:mansueto stage:view topic:qa-table topic:metrics` | `cta.waits.pool_cells` on the two routes 8, 65, 66 fixture days (2025-10-14 standing in as `Wed`): 15,095 member cells → 7,769 pool cells, 443 missing a member, equal to the pool computed whole; 0.5 s on the fixture, about 3 s on 2.6M synthetic histogram rows. New `/qa` case `waits_pool_routes8_65_66`; on routes 8 and 66, 2026-03-23 to 07-27, it reproduces the 2026-12-11 note (8,006 pools, 169 incomplete) in 0.8 s |
@@ -409,12 +410,31 @@ Tags: `kind:gotcha source:mansueto topic:calendar topic:metrics`
 - Symptom: route 8 Saturday waits from the Mansueto source read 15 to 18 min in the daytime, worse than Sundays (about 10), and Saturday run counts are about 110 against about 150 on Sundays and about 185 in 2025 and in the raw CSVs.
 - Cause: Mansueto's parquets for pids 9368 and 9376 hold about 110 Saturday trips from 2025-12-27 to the data edge (monthly averages 108 to 118) against about 180 before, the trips starting 12:00 to 20:59 nearly all missing; the raw positions show the buses ran (188 runs on 2026-03-14 against 111 in the parquet). Sundays, weekdays and routes 65 and 66 were found complete, but route 65's weekdays are not from 2026-06-08 (next entry) (`docs/2026-12-09-mansueto-route-8-saturday-trips.md`). The cause inside Mansueto's pipeline is unknown.
 - Fix: nothing in `cta/` marks or drops these days. Do not read route 8 Saturdays from the Mansueto source after 2025-12-26 (the raw CSVs from 2026-08-13 are complete). Whether `cta/calendar.py` excludes them is an owner decision (Rule 2), not yet made. Other routes are unchecked: the note's query on a route's main pids answers it.
+- Remeasured 2026-12-25 (`docs/2026-12-25-mansueto-raw-vs-parquet.md`): every Saturday from 2025-12-27 to 2026-07-25 (31 of 31); of 132 to 145 daytime trips, 29 to 36 are missing and 52 to 66 merged into multi-trip runs (gotcha "Mansueto puts two or three trips of one bus under one run id").
 
 ### Route 65 weekdays in the Mansueto source from 2026-06-08 are missing about 1 daytime trip in 6
 Tags: `kind:gotcha source:mansueto topic:calendar topic:metrics`
 - Symptom: route 65 waits in June and July 2026 show about an hour without a bus at fixed times (eastbound near 15:00, westbound near 10:00), and hourly profiles swing by a factor of 5.
 - Cause: the parquets for 6656 and 6657 lack 19 to 21 of about 125 trips a day, mostly the same scheduled trips each day; the raw day CSVs show them running (4 days checked, 2026-06-10 to 07-22). It starts with the schedule of 2026-06-08, when route 65's retired patterns end. The cause inside Mansueto's pipeline is unknown.
 - Fix: nothing in `cta/` drops these days, and `cta.calendar.RETIRED_PID_FREE_FROM["65"]` (2026-07-01) admits only them. Read route 65 before 2026-06-08 with every pattern, retired ones included (`notebooks/routes_8_65_66_wait_profiles.ipynb` section 0), or from the raw CSVs. Before trusting a Mansueto window, compare its trips with a raw day (section 6; `docs/2026-12-25-route-65-missing-trips-and-before-during.md`).
+- Remeasured 2026-12-25 (`docs/2026-12-25-mansueto-raw-vs-parquet.md`): it starts Sunday 2026-06-07 and covers Sundays (18% to 30% of trips) as well as weekdays; Saturdays are complete. Part of the loss is trips merged into one run, part trips dropped.
+### Mansueto puts two or three trips of one bus under one run id
+Tags: `kind:gotcha source:mansueto stage:clean topic:metrics`
+- Symptom: a parquet run lasts 4 to 13 hours, or a raw trip has a parquet run of the same vehicle and pattern that also covers the bus's next trip on that pattern.
+- Cause: on route 8 Saturdays from 2025-12-27 and route 65 Sundays and weekdays from 2026-06-07, Mansueto's run id covers several trips (52 to 66 trips merged on each route 8 Saturday measured, 8 to 18 a day on route 65), and keeps one arrival per stop; others are dropped outright. On sound days 24 of 9,255 trips are merged or missing (`docs/2026-12-25-mansueto-raw-vs-parquet.md`).
+- Fix: nothing in `cta/` detects it. Match parquet runs to raw trips by time overlap, not by start time (`notebooks/mansueto_raw_vs_parquet.ipynb` section 1.1); a start-time rule counts trips whose first ping is far along the route as missing.
+
+### Live `getpatterns` no longer fits the 2025 to 2026 history of routes 8 and 66
+Tags: `kind:gotcha source:bustracker stage:impute topic:pattern-catalog`
+- Symptom: a fresh container's view loses tens of thousands of route 8 rows as `stop_not_in_pattern`, or route 8 stops such as `5782` and `18786` have no cell.
+- Cause: on 2026-12-25 `getpatterns` serves 9368 and 9376 at 14.15 and 14.06 miles with the pre-detour Halsted stops, and route 66's 6665, 6658 and 4601 with `661` and `14524` in place of `659` and `14525` (`docs/2026-12-25-mansueto-raw-vs-parquet.md`). The cache stores whatever was fetched, with no date.
+- Fix: for history, copy the committed `tests/fixtures/getpatterns/` files (2026-11-13) into `data/cta_api_cache/` before building a view, as the wait notes and `notebooks/mansueto_raw_vs_parquet.ipynb` section 0 do; the dated pattern stop tables (TODO.md Phase 1) replace this. Today's patterns fit only days after the change, which is not yet dated.
+
+### Raw pings give no arrival before a trip's first ping or after its last
+Tags: `kind:gotcha source:mansueto stage:impute topic:metrics`
+- Symptom: raw-CSV waits at the first and last few stops of a pattern read 1 to 18 min longer than the parquets', and a little longer inside.
+- Cause: `cta.archive.impute_arrivals` interpolates between pings only; at 5-minute pings that leaves out 9% to 11% of a trip's arrivals, which Mansueto extrapolates. Inside the ping span the two agree (98.7% to 100.6% of arrivals, median within 5 s; `docs/2026-12-25-mansueto-raw-vs-parquet.md`).
+- Fix: nothing in `cta/` adds them yet; the raw-ping view spec (TODO.md Phase 1, "Rebuild the Phase 1 view from raw pings") decides how. Until then, read raw-CSV waits at interior stops only and say so.
 
 ## Patterns
 
