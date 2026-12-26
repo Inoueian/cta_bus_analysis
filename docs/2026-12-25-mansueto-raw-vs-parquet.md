@@ -80,8 +80,8 @@ about 157). Consecutive pings of a trip: 98.5% to 99.1% at 4 to 6 min, 0.15% to 
 
 Checks on sound route-days, 06:00 to 19:59 (notebook section 4): (1) no parquet run without a raw trip, holds; (2) at most 1% of raw trips not alone, holds
 (0.26%); (3) day-count ratio 0.95 to 1.05 outside the faults, holds; (4) raw arrivals inside the ping span at least 98% of the parquet's, holds; (5) arrival time
-median within 15 s and IQR within 60 s, holds; (6) interior stop means within 0.25 min at the median and 0.5 min at 90% of stops, fails today, rerun once the
-raw view has end arrivals; (7) a flag, not a bar: a stop where the raw view has under 95% of the parquet's runs is **extrapolation-dependent**.
+median within 15 s and IQR within 60 s, holds; (6) at stops that are neither extrapolation-dependent nor among the first or last 3, the median stop gap in mean wait
+within 0.1 min (owner, 2026-12-26), fails today at +0.21 to +0.46 min (62% to 100% of stops within 0.5 min; the flagged interior stops are +0.45 to +1.49), rerun once the raw view has end arrivals; (7) a flag, not a bar: a stop where the raw view has under 95% of the parquet's runs is **extrapolation-dependent**.
 
 The owner's reading (2026-12-26): Mansueto's extrapolation is unverified, not unwarranted. For waits a missing arrival does more harm than an extrapolated time,
 so neither source is taken at face value at the ends, and any result at an extrapolation-dependent stop says so and is not read as a measurement. On the main
@@ -89,6 +89,12 @@ patterns those are 3 to 21 stops at an end, 15 to 25 per direction: route 65 eas
 (to Chicago & Kostner, 1.9 miles), route 8's first 6 to 8 and last 6 to 10, and 3 to 9 at the other ends (list in the notebook, `EXTRAPOLATION_DEPENDENT`). The
 raw-ping view adds arrivals outside each trip's ping span by a stated rule (bracketed by the vehicle's adjacent trips or extrapolated with a cap), labelled, so the
 flag comes from our own view; the rule can be checked on archive days thinned to 5-minute pings.
+
+Check 6's gap is a small systematic shift, never negative: at the unflagged stops the raw view has 2% to 4.4% fewer runs than the parquet, while inside each
+trip's pings the two match, so the missing arrivals lie where a trip went quiet mid-route and Mansueto extrapolated across. A few percent of buses missing
+lengthens a 6 to 12 min wait by about the gap measured; a stop's daily mean varies 1 to 2.6 min day to day. It is the ends question again, trip by trip, so the
+parquet is not a clean reference there either: if the gap closes once the raw view fills those stretches (labelled), the methods agree, and what remains is
+our own `MAX_RAW_BRACKET_GAP_S` drops.
 
 Earlier results that rest on extrapolation-dependent stops: the first-stop bunching table of `docs/2026-12-25-route-65-missing-trips-and-before-during.md`
 (its Mansueto column), and the terminal ends of the stop profiles in `docs/2026-12-24-routes-8-65-66-wait-profiles.md`.
