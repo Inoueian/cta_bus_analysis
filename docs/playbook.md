@@ -427,8 +427,8 @@ Tags: `kind:gotcha source:mansueto stage:clean topic:metrics`
 ### Live `getpatterns` no longer fits the 2025 to 2026 history of routes 8 and 66
 Tags: `kind:gotcha source:bustracker stage:impute topic:pattern-catalog`
 - Symptom: a fresh container's view loses tens of thousands of route 8 rows as `stop_not_in_pattern`, or route 8 stops such as `5782` and `18786` have no cell.
-- Cause: on 2026-12-25 `getpatterns` serves 9368 and 9376 at 14.15 and 14.06 miles with the pre-detour Halsted stops, and route 66's 6665, 6658 and 4601 with `661` and `14524` in place of `659` and `14525` (`docs/2026-12-25-mansueto-raw-vs-parquet.md`). The cache stores whatever was fetched, with no date.
-- Fix: for history, copy the committed `tests/fixtures/getpatterns/` files (2026-11-13) into `data/cta_api_cache/` before building a view, as the wait notes and `notebooks/mansueto_raw_vs_parquet.ipynb` section 0 do; the dated pattern stop tables (TODO.md Phase 1) replace this. Today's patterns fit only days after the change, which is not yet dated.
+- Cause: on 2026-12-25 `getpatterns` serves 9368 and 9376 at 14.15 and 14.06 miles with the pre-detour Halsted stops (the viaduct has reopened and route 8 runs its original route again, owner 2026-12-26), and route 66's 6665, 6658 and 4601 with `661` and `14524` in place of `659` and `14525` (`docs/2026-12-25-mansueto-raw-vs-parquet.md`). The cache stores whatever was fetched, with no date.
+- Fix: for history, copy the committed `tests/fixtures/getpatterns/` files (2026-11-13) into `data/cta_api_cache/` before building a view, as the wait notes and `notebooks/mansueto_raw_vs_parquet.ipynb` section 0 do; the dated pattern stop tables (TODO.md Phase 1) replace this. Today's patterns fit only days after the reopening, which is not yet dated: date it from archive pings before reading any archive day with them.
 
 ### Raw pings give no arrival before a trip's first ping or after its last
 Tags: `kind:gotcha source:mansueto stage:impute topic:metrics`

@@ -74,7 +74,7 @@ about 157). Consecutive pings of a trip: 98.5% to 99.1% at 4 to 6 min, 0.15% to 
   re-download of a file cached before then.
 - **Today's `getpatterns` serves other geometries.** On 2026-12-25 route 8's 9368 and 9376 are 14.15 and 14.06 miles with the pre-detour Halsted stops (9368:
   `15273`, `16125`, `15347`, `5788`, `5790`; 9376: `15274`, `15363`, `15405`, `5941`), against 14.93 and 14.82 on 2026-11-13; route 66's 6665, 6658 and 4601
-  serve `661` and `14524` in place of `659` and `14525`. Route 8 looks back on Halsted; when that happened is not measured here (the archive can tell).
+  serve `661` and `14524` in place of `659` and `14525`. The owner confirmed on 2026-12-26 that the Halsted viaduct has reopened and route 8 runs its original route again; the reopening date is not measured here (archive pings can date it, as `docs/2026-11-23-stop-validity-review-driving-and-corners.md` dated the detour).
 
 ## Proposed agreement for switching (for the owner)
 
