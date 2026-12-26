@@ -434,7 +434,7 @@ Tags: `kind:gotcha source:bustracker stage:impute topic:pattern-catalog`
 Tags: `kind:gotcha source:mansueto stage:impute topic:metrics`
 - Symptom: raw-CSV waits at the first and last few stops of a pattern read 1 to 18 min longer than the parquets', and a little longer inside.
 - Cause: `cta.archive.impute_arrivals` interpolates between pings only; at 5-minute pings that leaves out 9% to 11% of a trip's arrivals, which Mansueto extrapolates. Inside the ping span the two agree (98.7% to 100.6% of arrivals, median within 5 s; `docs/2026-12-25-mansueto-raw-vs-parquet.md`).
-- Fix: nothing in `cta/` adds them yet; the raw-ping view spec (TODO.md Phase 1, "Rebuild the Phase 1 view from raw pings") decides how. Until then, read raw-CSV waits at interior stops only and say so.
+- Fix: nothing in `cta/` adds them yet; the raw-ping view spec (TODO.md Phase 1, "Rebuild the Phase 1 view from raw pings") decides how, labelled. Until then, read raw-CSV waits at interior stops only and say so. Mansueto's end arrivals are unverified, not wrong (owner, 2026-12-26): at the extrapolation-dependent stops (`EXTRAPOLATION_DEPENDENT` in `notebooks/mansueto_raw_vs_parquet.ipynb`, 15 to 25 per direction at the ends) flag a result from either source rather than read it as a measurement.
 
 ## Patterns
 

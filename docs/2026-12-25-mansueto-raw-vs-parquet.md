@@ -76,14 +76,22 @@ about 157). Consecutive pings of a trip: 98.5% to 99.1% at 4 to 6 min, 0.15% to 
   `15273`, `16125`, `15347`, `5788`, `5790`; 9376: `15274`, `15363`, `15405`, `5941`), against 14.93 and 14.82 on 2026-11-13; route 66's 6665, 6658 and 4601
   serve `661` and `14524` in place of `659` and `14525`. The owner confirmed on 2026-12-26 that the Halsted viaduct has reopened and route 8 runs its original route again; the reopening date is not measured here (archive pings can date it, as `docs/2026-11-23-stop-validity-review-driving-and-corners.md` dated the detour).
 
-## Proposed agreement for switching (for the owner)
+## Proposed agreement for switching (owner's reading of 2026-12-26)
 
 Checks on sound route-days, 06:00 to 19:59 (notebook section 4): (1) no parquet run without a raw trip, holds; (2) at most 1% of raw trips not alone, holds
 (0.26%); (3) day-count ratio 0.95 to 1.05 outside the faults, holds; (4) raw arrivals inside the ping span at least 98% of the parquet's, holds; (5) arrival time
-median within 15 s and IQR within 60 s, holds; (6) interior stop means within 0.25 min at the median and 0.5 min at 90% of stops, **fails**; (7) runs with an
-arrival at the first and last 3 boardable stops at least 95% of the parquet's, **fails**. Proposed: switch Phase 1 to raw pings once the raw-ping view adds
-arrivals outside a trip's ping span (bracketed by the vehicle's adjacent trips, or extrapolated at the trip's speed with a cap, labelled), the rule set on archive
-days thinned to one ping per 5 min where 60 s pings give the truth, and this notebook then passes 6 and 7.
+median within 15 s and IQR within 60 s, holds; (6) interior stop means within 0.25 min at the median and 0.5 min at 90% of stops, fails today, rerun once the
+raw view has end arrivals; (7) a flag, not a bar: a stop where the raw view has under 95% of the parquet's runs is **extrapolation-dependent**.
+
+The owner's reading (2026-12-26): Mansueto's extrapolation is unverified, not unwarranted. For waits a missing arrival does more harm than an extrapolated time,
+so neither source is taken at face value at the ends, and any result at an extrapolation-dependent stop says so and is not read as a measurement. On the main
+patterns those are 3 to 21 stops at an end, 15 to 25 per direction: route 65 eastbound's first 21 (to Grand & Laramie, 2.4 miles), route 66 eastbound's first 15
+(to Chicago & Kostner, 1.9 miles), route 8's first 6 to 8 and last 6 to 10, and 3 to 9 at the other ends (list in the notebook, `EXTRAPOLATION_DEPENDENT`). The
+raw-ping view adds arrivals outside each trip's ping span by a stated rule (bracketed by the vehicle's adjacent trips or extrapolated with a cap), labelled, so the
+flag comes from our own view; the rule can be checked on archive days thinned to 5-minute pings.
+
+Earlier results that rest on extrapolation-dependent stops: the first-stop bunching table of `docs/2026-12-25-route-65-missing-trips-and-before-during.md`
+(its Mansueto column), and the terminal ends of the stop profiles in `docs/2026-12-24-routes-8-65-66-wait-profiles.md`.
 
 ## Corrections to earlier notes
 
