@@ -1,6 +1,6 @@
 # Spec: Dated pattern stop tables from the archived GTFS
 
-Status: done (implemented 2026-12-27 on branch `claude/project-thread-be9cz4`; QA in `docs/2026-12-27-pattern-stop-tables-qa.md`; notes at the end)
+Status: done (implemented 2026-12-27 on branch `claude/project-thread-be9cz4`, PR #53; QA in `docs/2026-12-27-pattern-stop-tables-qa.md`; notes at the end)
 Owner: Satoru  ·  Date: 2026-12-26  ·  TODO item: Phase 1, Next — "Dated pattern stop tables from the archived GTFS"
 Tags: `kind:spec source:gtfs stage:fetch stage:clean topic:pattern-catalog`
 
