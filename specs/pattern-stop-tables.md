@@ -71,7 +71,8 @@ Prior art to copy: `notebooks/pattern_stop_tables_prototype.ipynb` sections 1 to
    raise naming the day when no pattern is in force, so a date outside the table never reads as a day without arrivals. `seq` and `stop_rank` are the schedule's, not `getpatterns`'.
 8. **List the geometry changes.** One row where a pid's last stop moves by `GEOMETRY_TOLERANCE_FT` or more between one period and its next. The schedule's date
    stays the table's date (ADR-024 point 3): Bus Tracker measures `pdist` along the pattern in force, whichever street the bus is on. ADR-014's driving check is
-   recorded per (route, date) in `DRIVING_CHECKED`. `write_pattern_stops` calls `require_driving_checked`, which raises naming each pair missing from it.
+   recorded per (route, date) in `DRIVING_CHECKED`. `write_pattern_stops` passes `geometry_changes(table)` to `require_driving_checked` before it writes anything;
+   that raises naming each pair missing from it.
 9. **Check pings.** Keep the fixes whose `route` is in the table; the others are not rows in. A fix's service day is its Chicago date, or the day before when it is earlier than `SERVICE_DAY_START_HOUR`. Stage `coverage` removes
    fixes with no `vehicle_ts` (`no_time`), then those earlier than the table's first `valid_from` (`before_first_day`), then those whose pid has no pattern that day (`no_pattern_on_day`). Stage `length`
    removes those with `pdist` more than `GEOMETRY_TOLERANCE_FT` past the pattern's last stop (`past_last_stop`). It reports and changes nothing.
@@ -140,16 +141,17 @@ version `v1` in force 2025-08-01 to 2025-08-31. A case names only what differs.
 - [ ] `test_read_version_refusals` (hand-built):
   - in turn: a second trip of the shape skipping `B`; `A` twice; `C` at 1,000 ft; direction `Loop`; a second trip of the shape with direction `North`; service `s1` missing from `calendar.txt`; `s1` added on 2025-09-05 → `ValueError` naming `v1` and `67409368`. *Pins:* Method 5.
 - [ ] `test_dated_pattern_stops_periods` (hand-built pattern frames; `v1` in force 08-01 to 08-31, `v2` 09-01 to 09-30; every shape is
-  route 8, pid `9368`, `Southbound`, with the default stops `A`, `B`, `C` and distances):
+  route 8, pid `9368`, `Southbound`, with the default stops `A`, `B`, `C` and distances; a second shape of `v1` is `68209368`):
   - `v1` and `v2` hold the same stops, each spanning 08-01 to 09-30 → one period 08-01 to 09-30 with `sha1` `v1`. *Pins:* Method 6. *Catches:* cutting at a version boundary; counting overlap days twice.
   - `v1` alone, with two shapes, 08-01 to 08-16 and 08-17 to 09-30, the second with stop `D` for `B` at the same 1,000 ft → periods 08-01 to 08-16 and 08-17 to 08-31. *Pins:* Method 6. *Catches:* dating by version instead of by shape.
   - the second shape differs only in `C` at 2,010 ft → still two periods. *Pins:* Method 6. *Catches:* comparing stop ids alone.
   - `v1` alone, shapes 08-01 to 08-05 and 08-10 to 08-31, same stops → two periods. *Pins:* Method 6. *Catches:* bridging days the pattern did not run.
   - `v1` alone, two shapes of the pid overlapping on 08-10 → `ValueError` naming `9368` and 2025-08-10. *Pins:* Method 6.
-- [ ] `test_geometry_changes_known_case` (hand-built table: route 8, pid `9368`, two periods, the second from 2025-08-17):
-  - last stop at 2,000 then 2,264 ft → one row (`8`, `9368`, 2025-08-17, 2000.0, 2264.0); then 2,263 ft → none; 2,264 then 2,000 ft → one row. *Pins:* Method 8, `GEOMETRY_TOLERANCE_FT`. *Catches:* missing a pattern that got shorter.
-  - `write_pattern_stops` on the first table → writes; on the same change dated 2025-08-18, and on 2025-08-17 under route `66` → `ValueError` naming route and date, no file written. *Pins:* Method 8, `DRIVING_CHECKED`. *Catches:* a check by date alone.
-- [ ] `test_check_pings_known_case` (hand-built table: `9368` with last stop at 2,000 ft from 2025-08-01 to 2025-08-16, and at 5,000 ft from 2025-08-17 to 2025-08-31; every fix route 8):
+- [ ] `test_geometry_changes_known_case` (hand-built table: route 8, pid `9368`, `sha1` `v1`, periods 2025-08-01 to 08-16 and 08-17 to 08-31, each with the default
+  stops, `C`'s distance as named; `in_force` is `v1` alone; files under `tmp_path`):
+  - `C` at 2,000 then 2,264 ft → one row (`8`, `9368`, 2025-08-17, 2000.0, 2264.0); 2,000 then 2,263 ft → none; 2,264 then 2,000 ft → one row. *Pins:* Method 8, `GEOMETRY_TOLERANCE_FT`. *Catches:* missing a pattern that got shorter.
+  - `write_pattern_stops` on the first table → writes; on the same table with the second period from 2025-08-18, and on 2025-08-17 under route `66` → `ValueError` naming route and date, no file written. *Pins:* Method 8, `DRIVING_CHECKED`. *Catches:* a check by date alone.
+- [ ] `test_check_pings_known_case` (hand-built table: `9368` with last stop at 2,000 ft from 2025-08-01 to 2025-08-16, and at 5,000 ft from 2025-08-17 to 2025-08-31, route 8, `sha1` `v1`; every fix route 8 at noon Chicago unless named):
   - `9368` at 2025-08-17 03:59 Chicago, `pdist` 1,900 → fits; at 03:59 and 2,300 → `past_last_stop` on service day 2025-08-16; at 04:00 and 2,300 → fits. *Pins:* Method 9, `SERVICE_DAY_START_HOUR`. *Catches:* using the calendar or UTC date.
   - on 2025-08-10, `pdist` 2,264 → fits; 2,265 → `past_last_stop`. *Pins:* `GEOMETRY_TOLERANCE_FT`.
   - pid `502231` on 2025-08-10 → `no_pattern_on_day`; `9368` at 2025-08-01 02:00 → `before_first_day`. *Pins:* Method 9.
@@ -160,7 +162,7 @@ version `v1` in force 2025-08-01 to 2025-08-31. A case names only what differs.
   - `pattern_stops_on(table, "2026-11-13")` against `cta.bustracker.pattern_stops_table` for the 24 `getpatterns_ok` pids of routes 8, 65 and 66 → same columns and dtypes, same `rtdir` (`seq`, `stop_rank` and `stpnm` may differ); all 1,356 stops of the table in `getpatterns`, same order, 0 ft apart; only in `getpatterns`: (`10951`, `8959`, `9368`; `18871`), (`9250`, `9376`; `5888`, `18872`), (`4355`; `15562`). *Pins:* Method 3, 7. *Catches:* any other pid or distance rule.
   - 9368 has 107 stops ending at 78,822 ft on 2026-12-19, and 104 ending at 74,736 ft on 2026-12-20, with `15273`, `16125`, `15347`, `5788`, `5790` at ranks 25 to 29. *Pins:* Method 6, 7. *Catches:* one stop list per version.
   - `pids=["9368", "502549"]` on 2026-12-23 → `ValueError` naming `502549`; no `pids` on 2026-12-26 → `ValueError` naming the day. *Pins:* Method 7.
-  - one hand-built `9368` pair from 27,900 to 28,200 ft over 300 s, passed with the table's stops to `cta.archive.impute_arrivals` → one arrival each day: `15350` after 60 s on 2026-12-19, `4638` after 168 s on 2026-12-20. *Pins:* Method 7. *Catches:* a table the imputation cannot read; one stop list for both days.
+  - one hand-built `9368` pair (`cta.archive.PAIR_COLUMNS`; `t0` 18:00 UTC that day, `t1` 300 s later) from 27,900 to 28,200 ft, passed with the table's stops to `cta.archive.impute_arrivals` on a `cta.archive.open_archive_db()` connection → one arrival each day: `15350` after 60 s on 2026-12-19, `4638` after 168 s on 2026-12-20. *Pins:* Method 7. *Catches:* a table the imputation cannot read; one stop list for both days.
   - QA → `trips` 74 to 74 and 143 to 143; `patterns` to 25 and 44; `days` 1,600 to 1,075 and 1,574 to 339; `periods` to 25 and 17; reasons sum to rows in minus rows out at every stage. *Pins:* Method 10. The case joins `cta.qa_baseline.FIXTURE_CASES` as `gtfs_routes8_65_66`; no other case's rows move.
 - [ ] `test_committed_table` (`notebooks/routes_8_65_66_pattern_stops.csv.gz` and `.json`):
   - → 16,406 rows, 284 periods, 48 pids, 28 versions, 2024-07-08 to 2026-12-25; no (pid, day) in two periods; every `sha1` in the JSON's versions; the credit holds "Transitland" and its terms URL. *Pins:* Method 1, 6, 11, `FIRST_DAY`.
