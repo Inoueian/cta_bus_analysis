@@ -65,6 +65,11 @@ The 287 southbound trips across the section in the middle period have no fix ins
   switched on 2026-12-20. Until 12-22 the pattern was the restored one while the section went unreported, the signature of buses off their pattern
   (playbook gotcha "Bus Tracker stops reporting buses that are off their pattern"). Then the detour ran under temporary pids.
 - This is the first measured change on which driving and the schedule differ by more than a day (ADR-014).
+- Added 2026-12-27, reviewing the spec. A second implementation of the spec's Method gave the same 16,406 rows, 284 periods, 48 pids and 27 length changes.
+  Between periods without a length change no shared stop moves by more than 229 ft. A version is published 1 to 86 days after its first calendar day
+  (median 3, 31 versions). The raw day files hold every route, and 190 fixes of routes 8, 65 and 66 fall in the hour the clocks go back, where `read_day`
+  gives no time. On archive day 2026-12-08, `cta.archive.impute_arrivals` gave the same 59,594 arrivals from these tables as from `getpatterns`, to the
+  same instant; `getpatterns` adds 309, all at `18871`, `18872` and `5888`, the stops the schedule lacks.
 
 ## Corrections to earlier notes
 
