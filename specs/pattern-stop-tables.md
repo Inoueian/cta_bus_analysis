@@ -166,21 +166,25 @@ version `v1` in force 2025-08-01 to 2025-08-31. A case names only what differs.
   `cta.views`, and arrivals at trip ends. It must also change `cta.waits._last_ranks`, which assumes one last stop per pid for all dates.
 - Dropping arrivals on days the buses were off their pattern (ADR-015, applied by the rebuild).
 - Changing the parquet adapter, its stop windows, or any existing view, threshold or QA row.
-- Routes other than 8, 65 and 66, though nothing in `cta.gtfs` names a route; days before 2024-07-08.
+- Routes other than 8, 65 and 66, though nothing in `cta.gtfs` names a route; days before 2024-07-08. Before a route is added, compare its stops with
+  `getpatterns`: the schedule may lack more of them there (owner, 2026-12-27).
 - Filling a stop the schedule lacks from `getpatterns`; matching corners whose stop id changed (ADR-014 point 2).
 - Schedule times, headways, excess wait or on-time results (ADR-016); a scheduled refresh of the table (Phase 3).
 
 ## Open questions
 
-For the owner, before `ready`. The spec is written for the recommended answer to each.
+For the owner, before `ready`. The spec is written for the recommended answer.
 
-1. **Days when the buses and the pattern disagree.** From 2026-12-20 to 12-22 Bus Tracker measured route 8 along the restored Halsted pattern while the
-   buses still detoured, unreported in the closed section; August 2025 had 13 such days. Recommended: the table keeps the schedule's date, because
-   `pdist` is measured along that pattern, and the rebuild drops arrivals in the unreported section (ADR-015). The alternative, moving the table to the
-   driving date, would read those days' `pdist` against the wrong stops.
-2. **Stops the schedule lacks.** Between 2026-09-20 and 2026-12-10 the schedule has no route 8 stop at Halsted & 56th, though Bus Tracker serves one, and
-   it never has the first stop of 4355. Recommended: leave them out, so the table has one source. The cost is no waits at those stops for those dates.
-3. **The ADR.** Proposed text, amending ADR-008, ADR-009 point 6 and ADR-011 point 3: (a) for a past date, stops, distances and `stop_sequence_index` come from
-   the pattern in force on the run's service day, so the index is comparable only within one period, and `stop_id` addresses a stop across time; (b) every
-   published version is read, and of two starting the same day the later-fetched one applies; (c) a period starts on the schedule's date, and each geometry
-   change carries a recorded driving check.
+1. **Days when the buses and the pattern disagree**, and part (c) of the ADR. The table answers "which stop is at this `pdist`", not "did the bus serve
+   it". `pdist` is a position on the pattern in force, not an odometer: on 2026-12-20 to 12-22, with buses still on the detour, a fix at Halsted & Harrison
+   read 28,121 ft, the restored pattern's value (28,068), not the detour's (32,154) (`docs/2026-12-26-gtfs-pattern-stop-tables.md`). Recommended: keep the
+   schedule's date, and let the rebuild drop arrivals across the unreported section (ADR-015). Dating by driving would put every fix past the section
+   4,086 ft short of its stop.
+
+Settled by the owner, 2026-12-27: stops the schedule lacks are left out (route 8 at Halsted & 56th and 57th from 2026-09-20 to 2026-12-10, the start of
+4355), to be measured again before adding routes; ADR parts (a) and (b) below.
+
+Proposed ADR, amending ADR-008, ADR-009 point 6 and ADR-011 point 3, logged once (c) is settled: (a) for a past date, stops, distances and
+`stop_sequence_index` come from the pattern in force on the run's service day, so the index is comparable only within one period, and `stop_id` addresses a
+stop across time; (b) every published version is read, and of two starting the same day the later-fetched one applies; (c) a period starts on the schedule's
+date, because `pdist` is measured along that pattern, and each geometry change records when the buses moved, which decides whether arrivals count.

@@ -35,7 +35,21 @@ positions the same feed every 30 to 60 seconds: latitude and longitude observed,
 | 2026-12-22 10:13 to 12-24 15:02 | 502549, 502550 (temporary) | 78,167 and 78,834 ft (detour) | on the detour, about 1,180 fixes each on 12-23 |
 | from 2026-12-24 about 13:30 | 9368, 9376 | 74,685 and 74,172 ft (Halsted) | on Halsted, 383 and 339 fixes on 12-24, 416 and 418 on 12-25 |
 
+**What `pdist` measured while route 8 was off its pattern** (southbound, median of the fixes at each corner, feet; added 2026-12-27):
+
+| Corner | Detour pattern, to 12-19 | Halsted pattern, buses on the detour, 12-20 to 12-22 | Temporary pid, 12-22 to 12-24 | Halsted pattern, buses on Halsted |
+|---|---|---|---|---|
+| Armitage, before the section | 12,015 | 12,012 | 12,029 | 12,098 |
+| Randolph/Washington, past it | 28,602 | 24,515 | 28,610 | 24,514 |
+| Harrison | 32,206 | 28,121 | 32,218 | 28,118 |
+| 73rd Street | 74,301 | 70,151 | 74,422 | 70,337 |
+
+The 287 southbound trips across the section in the middle period have no fix inside it: 299 s or more between the fixes on either side, median 451 s.
+
 ## Facts confirmed
+- **`pdist` is a position on the pattern in force, not an odometer.** Past the closed section it lost the detour's extra 4,086 ft on the day the pattern
+  switched, while the buses still drove them. So a stop table must follow the pattern's date for distances, and driving decides only whether the stops in
+  the section were served. The archive's 180 s pair cap drops all 287 gaps; a 660 s cap (the raw CSVs') would keep 228 and invent arrivals there.
 
 - **The 22 versions of 2026-11-22 were not enough.** They cover every day, but a skipped version (fetched 2024-07-22) has 6661, 6662 and 6982 without
   `512` and `513` (Chicago & Menard, Chicago & Waller) from 2024-07-21 to 2024-08-15, before `18720` and `18721` replaced them. They also keep 28316 from 2026-08-23 to 09-10, which a later version withdrew. Read every version.
