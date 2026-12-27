@@ -1,0 +1,75 @@
+{
+ "title": "Fixture manifest: GTFS version cuts for specs/pattern-stop-tables.md (contains data from Transitland, https://www.transit.land/terms)",
+ "built_at": "2026-12-27T13:04:20.720150+00:00",
+ "builder": "scripts/build_gtfs_fixtures.py",
+ "files": {
+  "gtfs_64cb6b84_routes8_65_66.zip": {
+   "sha1": "64cb6b84288a34196e3b7edf5ac5e79b5dfe1b7d",
+   "fetched_at": "2026-11-11T11:23:54.491888Z",
+   "earliest_calendar_date": "2026-10-29",
+   "latest_calendar_date": "2026-12-31",
+   "source": "https://transit.land/api/v2/rest/feed_versions/64cb6b84288a34196e3b7edf5ac5e79b5dfe1b7d/download",
+   "source_bytes": 51360701,
+   "bytes": 64625,
+   "sha256": "72c7f9e334e9a53020fdb0765cc707d934604b995bbdbe8403b1dcde69157b1f",
+   "rows": {
+    "trips.txt": 74,
+    "stop_times.txt": 4459,
+    "stops.txt": 488,
+    "calendar.txt": 6,
+    "calendar_dates.txt": 12,
+    "shapes": 25
+   },
+   "cut": {
+    "routes": [
+     "8",
+     "65",
+     "66"
+    ],
+    "trip": "smallest trip_id (string order) per (shape_id, service_id)",
+    "members": [
+     "trips.txt",
+     "stop_times.txt",
+     "stops.txt",
+     "calendar.txt",
+     "calendar_dates.txt"
+    ],
+    "lines": "verbatim, source order"
+   }
+  },
+  "gtfs_d86d2943_routes8_65_66.zip": {
+   "sha1": "d86d29439860f632b3cbb4f933a46f545c26909c",
+   "fetched_at": "2026-12-17T11:48:52.652895Z",
+   "earliest_calendar_date": "2026-12-11",
+   "latest_calendar_date": "2027-02-28",
+   "source": "https://transit.land/api/v2/rest/feed_versions/d86d29439860f632b3cbb4f933a46f545c26909c/download",
+   "source_bytes": 99954395,
+   "bytes": 112481,
+   "sha256": "952f7ebf1134be01fc6e1ce03eb4495f93d25a46a951ab1ab3e1716cc260f35d",
+   "rows": {
+    "trips.txt": 143,
+    "stop_times.txt": 8529,
+    "stops.txt": 501,
+    "calendar.txt": 12,
+    "calendar_dates.txt": 12,
+    "shapes": 44
+   },
+   "cut": {
+    "routes": [
+     "8",
+     "65",
+     "66"
+    ],
+    "trip": "smallest trip_id (string order) per (shape_id, service_id)",
+    "members": [
+     "trips.txt",
+     "stop_times.txt",
+     "stops.txt",
+     "calendar.txt",
+     "calendar_dates.txt"
+    ],
+    "lines": "verbatim, source order"
+   }
+  }
+ }
+}

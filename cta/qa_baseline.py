@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from cta import archive, bustracker, mansueto_raw, views, waits
+from cta import archive, bustracker, gtfs, mansueto_raw, views, waits
 from cta.qa import QA_COLUMNS
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -38,6 +38,9 @@ PID_6410 = ["6410"]  # on mansueto_6410_last30d.parquet
 ROUTES_8_65_66_PIDS = REPO_ROOT / "notebooks" / "routes_8_65_66_pids.json"
 RAW_DAY = "2026-10-22"  # mansueto_raw_2026-10-22_michigan.csv.gz
 WAITS_DAY = "2025-12-02"  # mansueto_2025-12-02_routes8_65_66.parquet (specs/wait-time-distribution.md, Fixtures)
+GTFS_MANIFEST = FIXTURES / "gtfs.manifest.json"  # specs/pattern-stop-tables.md Fixtures
+GTFS_ROUTES = ["8", "65", "66"]
+GTFS_RANGE = ("2026-10-29", "2026-12-25")  # specs/pattern-stop-tables.md test_tables_from_fixtures
 POOL_STAND_IN_DAY = "2025-10-14"  # mansueto_2025-10-14_routes8_65_66.parquet, read as a Wed by the pool case
 
 BASELINE_COLUMNS = ["case", "key"] + QA_COLUMNS
@@ -129,6 +132,26 @@ def _waits_pool_case() -> pd.DataFrame:
     return qa.rename(columns={"route": "key"})
 
 
+def gtfs_fixture_versions() -> tuple[pd.DataFrame, dict[str, Path]]:
+    """The versions of the GTFS fixtures (``cta.gtfs.VERSION_COLUMNS``, from the manifest) and each one's fixture zip."""
+    files = json.loads(GTFS_MANIFEST.read_text())["files"]
+    versions = pd.DataFrame([{c: e[c] for c in gtfs.VERSION_COLUMNS} for e in files.values()], columns=gtfs.VERSION_COLUMNS)
+    return versions.astype("str"), {e["sha1"]: FIXTURES / name for name, e in files.items()}
+
+
+@functools.lru_cache(maxsize=None)
+def gtfs_fixture_build() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """``cta.gtfs.build`` on the two GTFS fixtures over ``GTFS_RANGE``: (table, versions in force, build QA). Cached:
+    callers do not modify what it returns."""
+    versions, zips = gtfs_fixture_versions()
+    return gtfs.build(GTFS_ROUTES, *GTFS_RANGE, versions, fetch=zips.__getitem__)
+
+
+def _gtfs_case() -> pd.DataFrame:
+    """Build QA of the dated pattern stop table on the GTFS fixtures (specs/pattern-stop-tables.md Method 10); key = sha1."""
+    return gtfs_fixture_build()[2].rename(columns={"sha1": "key"})
+
+
 FIXTURE_CASES = {
     "archive": _archive_case,
     "mansueto_route3": functools.partial(_mansueto_case, ROUTE3_PIDS),
@@ -137,6 +160,7 @@ FIXTURE_CASES = {
     "mansueto_2025_10_14_routes8_65_66": lambda: _mansueto_case(_routes_8_65_66_pids(), day="2025-10-14"),  # specs/mansueto-stop-validity.md
     "waits_2025_12_02_routes8_65_66": _waits_case,  # specs/wait-time-distribution.md
     "waits_pool_routes8_65_66": _waits_pool_case,  # specs/pooled-wait-cells.md
+    "gtfs_routes8_65_66": _gtfs_case,  # specs/pattern-stop-tables.md
 }
 
 

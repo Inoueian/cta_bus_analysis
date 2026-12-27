@@ -1,6 +1,6 @@
 # Spec: Dated pattern stop tables from the archived GTFS
 
-Status: ready
+Status: done (implemented 2026-12-27 on branch `claude/project-thread-be9cz4`; QA in `docs/2026-12-27-pattern-stop-tables-qa.md`; notes at the end)
 Owner: Satoru  ·  Date: 2026-12-26  ·  TODO item: Phase 1, Next — "Dated pattern stop tables from the archived GTFS"
 Tags: `kind:spec source:gtfs stage:fetch stage:clean topic:pattern-catalog`
 
@@ -103,11 +103,11 @@ Known and accepted, reported by the ping check: temporary event pids have no sto
 
 | Fixture | Built from (public file) | Cut | Rows / bytes | Builder |
 |---|---|---|---|---|
-| `tests/fixtures/gtfs_64cb6b84_routes8_65_66.zip` | version `64cb6b84288a34196e3b7edf5ac5e79b5dfe1b7d` (fetched 2026-11-11, from 2026-10-29) | one trip, the smallest `trip_id`, per (`shape_id`, `service_id`) of routes 8, 65 and 66, with its `stop_times`, `stops`, `calendar` and `calendar_dates` rows; lines verbatim; no `shapes.txt`; fixed zip timestamps | 74 trips, 25 shapes, 4,459 `stop_times`; ~65 KB | `scripts/build_gtfs_fixtures.py` (new; refuses a zip whose SHA-1 is not the version id) |
-| `tests/fixtures/gtfs_d86d2943_routes8_65_66.zip` | version `d86d29439860f632b3cbb4f933a46f545c26909c` (fetched 2026-12-17, from 2026-12-11) | the same; it holds route 8's return to Halsted | 143 trips, 44 shapes, 8,529 `stop_times`; ~114 KB | the same |
+| `tests/fixtures/gtfs_64cb6b84_routes8_65_66.zip` | version `64cb6b84288a34196e3b7edf5ac5e79b5dfe1b7d` (fetched 2026-11-11, from 2026-10-29) | one trip, the smallest `trip_id`, per (`shape_id`, `service_id`) of routes 8, 65 and 66, with its `stop_times`, `stops`, `calendar` and `calendar_dates` rows; lines verbatim; no `shapes.txt`; fixed zip timestamps | 74 trips, 25 shapes, 4,459 `stop_times`; 64,625 bytes, SHA-256 `72c7f9e3…` (built 2026-12-27) | `scripts/build_gtfs_fixtures.py` (new; refuses a zip whose SHA-1 is not the version id) |
+| `tests/fixtures/gtfs_d86d2943_routes8_65_66.zip` | version `d86d29439860f632b3cbb4f933a46f545c26909c` (fetched 2026-12-17, from 2026-12-11) | the same; it holds route 8's return to Halsted | 143 trips, 44 shapes, 8,529 `stop_times`; 112,481 bytes, SHA-256 `952f7ebf…` (built 2026-12-27) | the same |
 | `tests/fixtures/gtfs.manifest.json` | — | per fixture: version id, `fetched_at`, first and last calendar dates, source bytes, SHA-256, rows, cut | — | the same |
 | `tests/fixtures/getpatterns/` | existing | | | |
-| `notebooks/routes_8_65_66_pattern_stops.csv.gz` and `.json` | the 28 versions in force, built with `--last-day 2026-12-25` | Method 1 to 11 | 16,406 rows; ~170 KB | `scripts/pattern_stops.py --fetch` |
+| `notebooks/routes_8_65_66_pattern_stops.csv.gz` and `.json` | the 28 versions in force, built with `--last-day 2026-12-25` | Method 1 to 11 | 16,406 rows; 242,791 bytes (measured; estimate was ~170 KB) | `scripts/pattern_stops.py --fetch` |
 
 Two versions rather than one: joining periods across versions is what the table adds. The unmarked numbers below were measured by
 `notebooks/pattern_stop_tables_prototype.ipynb` (committed table) and by a scratch pandas pass over the two cuts (fixtures), neither of them the
@@ -186,3 +186,16 @@ version `v1` in force 2025-08-01 to 2025-08-31. A case names only what differs.
 
 None. Settled by the owner, 2026-12-27, and logged as ADR-024: the table keeps the schedule's date for each period, driving decides only which arrivals
 count, stops the schedule lacks are left out, every version is read, and the later-fetched of two versions starting on one day applies.
+
+## Implementation notes (2026-12-27)
+
+- Every pinned number held on the first build: the committed table, the fixture cuts, the build QA, the getpatterns
+  comparison and the ping check all equal the prototype's. Built by `scripts/build_gtfs_fixtures.py` (byte-identical on
+  a second run) and `scripts/pattern_stops.py --fetch --last-day 2026-12-25` (28 Transitland downloads).
+- Measured against estimates: the committed table is 242,791 bytes, not about 170 KB (positions are written at full
+  precision); reading 28 versions and writing takes 65 s, checking 821 raw days 203 s.
+- Choices the spec left open: `fetch_version` keeps a `.part` after every blob attempt fails, so a later call resumes it
+  (a SHA-1 mismatch deletes it); a stop missing from `stops.txt` raises like the Method 5 refusals; `check_pings`
+  orders exceptions by reason in Method order, then service day, route and pid; the JSON's credit holds the terms URL
+  and also carries it as `credit_url`. `cta.gtfs.build` runs Methods 1 to 6 for the CLI and for the new `/qa` case.
+- The fixture QA case is built by `cta.qa_baseline.gtfs_fixture_build`, which `tests/test_gtfs.py` reuses.

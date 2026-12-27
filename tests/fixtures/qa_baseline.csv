@@ -144,3 +144,11 @@ waits_pool_routes8_65_66,66,wait_pool,6510,3315,merged_into_pool,3195
 waits_pool_routes8_65_66,8,wait_pool,8585,4454,merged_into_pool,4131
 waits_pool_routes8_65_66,66,wait_pool_members,3315,3195,missing_member_day_type,120
 waits_pool_routes8_65_66,8,wait_pool_members,4454,4131,missing_member_day_type,323
+gtfs_routes8_65_66,64cb6b84288a34196e3b7edf5ac5e79b5dfe1b7d,trips,74,74,,0
+gtfs_routes8_65_66,d86d29439860f632b3cbb4f933a46f545c26909c,trips,143,143,,0
+gtfs_routes8_65_66,64cb6b84288a34196e3b7edf5ac5e79b5dfe1b7d,patterns,74,25,same_shape,49
+gtfs_routes8_65_66,d86d29439860f632b3cbb4f933a46f545c26909c,patterns,143,44,same_shape,99
+gtfs_routes8_65_66,64cb6b84288a34196e3b7edf5ac5e79b5dfe1b7d,days,1600,1075,outside_version_days,525
+gtfs_routes8_65_66,d86d29439860f632b3cbb4f933a46f545c26909c,days,1574,339,outside_version_days,1235
+gtfs_routes8_65_66,64cb6b84288a34196e3b7edf5ac5e79b5dfe1b7d,periods,1075,25,continues_period,1050
+gtfs_routes8_65_66,d86d29439860f632b3cbb4f933a46f545c26909c,periods,339,17,continues_period,322

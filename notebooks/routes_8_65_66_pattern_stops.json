@@ -1,0 +1,183 @@
+{
+ "title": "Dated pattern stop tables from the archived CTA GTFS (specs/pattern-stop-tables.md)",
+ "credit": "Contains data from Transitland (https://www.transit.land/terms): CTA schedules from the Transitland Feed Archive.",
+ "credit_url": "https://www.transit.land/terms",
+ "builder": "scripts/pattern_stops.py",
+ "routes": [
+  "8",
+  "65",
+  "66"
+ ],
+ "first_day": "2024-07-08",
+ "last_day": "2026-12-25",
+ "versions": [
+  {
+   "sha1": "1df549a1b0b7cfbe74b3546e84635515646e0136",
+   "fetched_at": "2024-07-11T18:30:15.326417Z",
+   "first_day": "2024-07-08",
+   "last_day": "2024-07-17"
+  },
+  {
+   "sha1": "0581fad9428868606924d502709c99514b4cd429",
+   "fetched_at": "2024-07-22T04:01:49.344348Z",
+   "first_day": "2024-07-18",
+   "last_day": "2024-07-28"
+  },
+  {
+   "sha1": "93918bd94abfeec5e2aacc3a73c33d0255c2f2c1",
+   "fetched_at": "2024-07-30T04:09:38.988774Z",
+   "first_day": "2024-07-29",
+   "last_day": "2024-07-30"
+  },
+  {
+   "sha1": "0689dd0f34fa56d73fc9823ef75d3eff75944643",
+   "fetched_at": "2024-08-02T04:10:07.339889Z",
+   "first_day": "2024-07-31",
+   "last_day": "2024-08-15"
+  },
+  {
+   "sha1": "d47ed8a7372487e24c13430982a01552d2070a98",
+   "fetched_at": "2024-08-22T04:18:39.95588Z",
+   "first_day": "2024-08-16",
+   "last_day": "2024-09-23"
+  },
+  {
+   "sha1": "172bf32d7bfa0d81e93585f44edd87282004f936",
+   "fetched_at": "2024-09-27T23:04:02.602206Z",
+   "first_day": "2024-09-24",
+   "last_day": "2024-10-13"
+  },
+  {
+   "sha1": "f226158db362bf1039034aba6114420e92da3241",
+   "fetched_at": "2024-10-17T00:15:23.084966Z",
+   "first_day": "2024-10-14",
+   "last_day": "2024-12-15"
+  },
+  {
+   "sha1": "bb7910bb50ca31347df9420b6426cdd0517aab07",
+   "fetched_at": "2025-03-12T10:58:15.776533Z",
+   "first_day": "2024-12-16",
+   "last_day": "2025-03-12"
+  },
+  {
+   "sha1": "0395f1ec8d38f509880530e3f6035efa3e6709ac",
+   "fetched_at": "2025-03-18T12:12:10.028024Z",
+   "first_day": "2025-03-13",
+   "last_day": "2025-04-06"
+  },
+  {
+   "sha1": "4e864f1eeed7c46b3550305536226e612de2b7fc",
+   "fetched_at": "2025-04-15T20:30:39.846649Z",
+   "first_day": "2025-04-07",
+   "last_day": "2025-04-27"
+  },
+  {
+   "sha1": "1b4de7d5af5b9e71ea0169468ec10b3b1e3b1635",
+   "fetched_at": "2025-04-30T21:59:27.258598Z",
+   "first_day": "2025-04-28",
+   "last_day": "2025-06-08"
+  },
+  {
+   "sha1": "b01dc2d99d3c23362ccf7fc8f95263ca63ce2084",
+   "fetched_at": "2025-06-10T22:02:50.647079Z",
+   "first_day": "2025-06-09",
+   "last_day": "2025-07-07"
+  },
+  {
+   "sha1": "78428dc43416f3a0be254cfcb2ea05ed2f65ebc9",
+   "fetched_at": "2025-07-11T17:12:13.631684Z",
+   "first_day": "2025-07-08",
+   "last_day": "2025-08-11"
+  },
+  {
+   "sha1": "e3ebf32877de205c8bf930c77bfb366c19901d48",
+   "fetched_at": "2025-08-14T18:15:03.095712Z",
+   "first_day": "2025-08-12",
+   "last_day": "2025-09-02"
+  },
+  {
+   "sha1": "ccdead314c38d04fde56933b09e6246e180037d4",
+   "fetched_at": "2025-09-09T04:45:14.385007Z",
+   "first_day": "2025-09-03",
+   "last_day": "2025-09-23"
+  },
+  {
+   "sha1": "b99c500d69fc2661292a6dc3b23511e86765ff3b",
+   "fetched_at": "2025-10-13T19:20:53.618768Z",
+   "first_day": "2025-09-24",
+   "last_day": "2025-10-19"
+  },
+  {
+   "sha1": "c07e68317b3e4452accfc9f09805727a88937458",
+   "fetched_at": "2025-10-27T14:26:55.504453Z",
+   "first_day": "2025-10-20",
+   "last_day": "2025-11-18"
+  },
+  {
+   "sha1": "14d83314a4f56f375d6336a4bb7528df4487b055",
+   "fetched_at": "2025-11-20T21:04:55.529428Z",
+   "first_day": "2025-11-19",
+   "last_day": "2025-12-15"
+  },
+  {
+   "sha1": "8e03d71e0152ea0c012488f6637b362d783a0412",
+   "fetched_at": "2025-12-19T01:56:43.201722Z",
+   "first_day": "2025-12-16",
+   "last_day": "2026-01-05"
+  },
+  {
+   "sha1": "1e2576de6b9537a6dfda10e58477ae401ad1dc74",
+   "fetched_at": "2026-02-10T03:06:18.328751Z",
+   "first_day": "2026-01-06",
+   "last_day": "2026-03-19"
+  },
+  {
+   "sha1": "3fdb2739c597979bd0622b776496cb467d6bd3f4",
+   "fetched_at": "2026-03-26T03:45:52.115172Z",
+   "first_day": "2026-03-20",
+   "last_day": "2026-04-14"
+  },
+  {
+   "sha1": "4dbf5dd0c7d2acca2ac640f833afba5703733af7",
+   "fetched_at": "2026-04-24T04:30:27.215895Z",
+   "first_day": "2026-04-15",
+   "last_day": "2026-05-27"
+  },
+  {
+   "sha1": "81c806bbfb678eb3e3a8292a0a83f768bdb1009d",
+   "fetched_at": "2026-05-30T05:00:19.493211Z",
+   "first_day": "2026-05-28",
+   "last_day": "2026-07-06"
+  },
+  {
+   "sha1": "686b063b58e61693d948d8fcc8b12ee6a3313902",
+   "fetched_at": "2026-07-10T09:53:04.146131Z",
+   "first_day": "2026-07-07",
+   "last_day": "2026-08-04"
+  },
+  {
+   "sha1": "61cfcc653ed4055d67e81214637cf5767fee5284",
+   "fetched_at": "2026-08-07T10:17:23.305662Z",
+   "first_day": "2026-08-05",
+   "last_day": "2026-09-10"
+  },
+  {
+   "sha1": "5e71fa8fce816d00887722920f70d53c438d5686",
+   "fetched_at": "2026-09-16T10:47:16.894375Z",
+   "first_day": "2026-09-11",
+   "last_day": "2026-10-28"
+  },
+  {
+   "sha1": "64cb6b84288a34196e3b7edf5ac5e79b5dfe1b7d",
+   "fetched_at": "2026-11-11T11:23:54.491888Z",
+   "first_day": "2026-10-29",
+   "last_day": "2026-12-10"
+  },
+  {
+   "sha1": "d86d29439860f632b3cbb4f933a46f545c26909c",
+   "fetched_at": "2026-12-17T11:48:52.652895Z",
+   "first_day": "2026-12-11",
+   "last_day": "2026-12-25"
+  }
+ ]
+}

@@ -26,6 +26,10 @@ Modules, one per data source plus the shared layers:
   with day count, interval, percentiles, shares, histogram and the three sums a pool's interval needs) and
   ``pool_cells`` (a pool of day types such as ``Tue-Thu`` built from stored day cells, ADR-021), each with a QA
   table (specs/wait-time-distribution.md, specs/pooled-wait-cells.md).
+- ``gtfs``: dated pattern stop tables from every archived CTA GTFS version (Transitland): version list, verified
+  cached download, ``read_version``, ``dated_pattern_stops``, ``pattern_stops_on`` (a past day's stops in the shape of
+  ``bustracker.pattern_stops_table``), the driving guard on geometry changes, the ping check and the committed
+  ``notebooks/routes_8_65_66_pattern_stops.csv.gz`` loader (specs/pattern-stop-tables.md, ADR-024).
 - ``qa``: the QA columns, the per-stage row builder ``qa_rows`` and ``stage_totals``; imports nothing
   from ``cta`` (specs/qa-helper.md).
 - ``qa_baseline``: the fixture QA cases, ``diff_qa`` and the baseline file behind ``scripts/qa.py`` and
