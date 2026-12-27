@@ -38,7 +38,6 @@ Credit: anything built from this table names Transitland and links to `https://w
 | Committed table | `notebooks/routes_8_65_66_pattern_stops.csv.gz` (about 170 KB) and `notebooks/routes_8_65_66_pattern_stops.json`; `cta.gtfs.load_pattern_stops(path=None) -> DataFrame` | the table; the JSON holds the title, Transitland credit, `routes`, `first_day`, `last_day`, and `versions` (the in-force frame) | committed, so a fresh container needs no download |
 | CLI | `scripts/pattern_stops.py` | `--fetch` (allow downloads; prints how many it will spend first), `--last-day`, `--out`, `--check-pings RAW_DIR` | writes the two files and prints the QA |
 | Docs | `cta/__init__.py` (module list); CLAUDE.md Data sources, GTFS row (name `cta.gtfs`); README.md "This repository includes data from Transitland" (add the committed table); `docs/playbook.md`: "GTFS `arrival_time` runs past 24:00" ("nothing in `cta/` reads GTFS yet"), "Live `getpatterns` no longer fits …" (the tables "replace this"), "Transit.land feed downloads need archive access …" (Fix: point at `cta.gtfs.fetch_version`), "A GTFS shape id's prefix changes …" (Fix: `cta.gtfs.PID_SHAPE_MODULUS`), "Read the stop list a pattern had on a past date" ("Not yet in `cta/`"); TODO.md Phase 1, "Rebuild the Phase 1 view from raw pings" ("until the dated tables land") | — | — |
-| ADR | `/adr`, once the owner accepts the text under Open questions | — | — |
 | QA note | `docs/<date>-pattern-stop-tables-qa.md` (`/finding`): build QA, ping check over every cached raw day, time taken | — | — |
 
 ## Method
@@ -48,7 +47,7 @@ Prior art to copy: `notebooks/pattern_stop_tables_prototype.ipynb` sections 1 to
 `load_stop_validity` (committed data with a loader); `tests/test_mansueto_raw.py` `test_fetch_day_records_and_refuses`.
 
 1. **Choose the versions.** Order by `earliest_calendar_date`, then `fetched_at`. Among versions with the same first calendar day keep the one fetched
-   last. Each version applies from its first calendar day to the day before the next kept version's; the last one to its `latest_calendar_date`. Clip to
+   last (ADR-024 point 2). Each version applies from its first calendar day to the day before the next kept version's; the last one to its `latest_calendar_date`. Clip to
    the requested range and drop versions left with no day. Every published version is considered (note, "The 22 versions … were not enough").
 2. **Fetch a version once.** Return `<sha1>.zip` when it exists. Otherwise request `/download` without following the redirect (one quota hit), read the
    signed URL into `<sha1>.zip.part`, resuming with Range requests up to `MAX_BLOB_ATTEMPTS`, and rename it only when its SHA-1 equals the version id.
@@ -69,7 +68,7 @@ Prior art to copy: `notebooks/pattern_stop_tables_prototype.ipynb` sections 1 to
 7. **Look up a day.** `pattern_stops_on` returns the rows with `valid_from <= service_date <= valid_to`, shaped as `pattern_stops_table` output so that
    `cta.archive.impute_arrivals` takes it unchanged. With `pids` given, raise `ValueError` naming any pid without a pattern that day.
 8. **List the geometry changes.** One row where a pid's last stop moves by `GEOMETRY_TOLERANCE_FT` or more between one period and its next. The schedule's date
-   stays the table's date: Bus Tracker measures `pdist` along the pattern in force, whichever street the bus is on. ADR-014's driving check is
+   stays the table's date (ADR-024 point 3): Bus Tracker measures `pdist` along the pattern in force, whichever street the bus is on. ADR-014's driving check is
    recorded per date in `DRIVING_CHECKED`. The CLI refuses to write a table with a change date missing from it, and names the date.
 9. **Check pings.** A fix's service day is its Chicago date, or the day before when it is earlier than `SERVICE_DAY_START_HOUR`. Stage `coverage` removes
    fixes earlier than the table's first `valid_from` (`before_first_day`), then those whose pid has no pattern that day (`no_pattern_on_day`). Stage `length`
@@ -173,18 +172,5 @@ version `v1` in force 2025-08-01 to 2025-08-31. A case names only what differs.
 
 ## Open questions
 
-For the owner, before `ready`. The spec is written for the recommended answer.
-
-1. **Days when the buses and the pattern disagree**, and part (c) of the ADR. The table answers "which stop is at this `pdist`", not "did the bus serve
-   it". `pdist` is a position on the pattern in force, not an odometer: on 2026-12-20 to 12-22, with buses still on the detour, a fix at Halsted & Harrison
-   read 28,121 ft, the restored pattern's value (28,068), not the detour's (32,154) (`docs/2026-12-26-gtfs-pattern-stop-tables.md`). Recommended: keep the
-   schedule's date, and let the rebuild drop arrivals across the unreported section (ADR-015). Dating by driving would put every fix past the section
-   4,086 ft short of its stop.
-
-Settled by the owner, 2026-12-27: stops the schedule lacks are left out (route 8 at Halsted & 56th and 57th from 2026-09-20 to 2026-12-10, the start of
-4355), to be measured again before adding routes; ADR parts (a) and (b) below.
-
-Proposed ADR, amending ADR-008, ADR-009 point 6 and ADR-011 point 3, logged once (c) is settled: (a) for a past date, stops, distances and
-`stop_sequence_index` come from the pattern in force on the run's service day, so the index is comparable only within one period, and `stop_id` addresses a
-stop across time; (b) every published version is read, and of two starting the same day the later-fetched one applies; (c) a period starts on the schedule's
-date, because `pdist` is measured along that pattern, and each geometry change records when the buses moved, which decides whether arrivals count.
+None. Settled by the owner, 2026-12-27, and logged as ADR-024: the table keeps the schedule's date for each period, driving decides only which arrivals
+count, stops the schedule lacks are left out, every version is read, and the later-fetched of two versions starting on one day applies.

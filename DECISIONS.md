@@ -9,6 +9,41 @@ Statuses:
 - **Deprecated** — no longer in effect, not replaced
 
 ---
+## ADR-024: Past stop lists follow the schedule's pattern dates; driving decides only which arrivals count
+Date: 2026-12-27
+Status: Accepted (amends ADR-008, ADR-009 point 6 and ADR-011 point 3; does not supersede any)
+
+### Context
+
+ADR-023 point 2 takes stop lists from archived GTFS. Three rules were open (`specs/pattern-stop-tables.md`, measured in
+`docs/2026-12-26-gtfs-pattern-stop-tables.md`). ADR-008 numbers stops by today's `getpatterns`, and a pattern's stops change under one pid: `18871`
+on 9368 is index 81 on 2026-12-19 and 78 on 2026-12-20. ADR-009 point 6 does not say what happens when two feed versions start on the same day (three
+pairs since July 2024), and the 22 versions first read miss a stop change in July 2024. ADR-014 dates service by driving, but from 2026-12-20 to
+12-22 route 8's buses drove the detour while Bus Tracker held the restored pattern. There `pdist` read 28,121 ft at Halsted & Harrison, the restored
+pattern's distance (28,068), not the detour's (32,154): it is a position on the pattern in force, not an odometer.
+
+### Decision
+
+1. For a past date, stops, their distances and `stop_sequence_index` come from the pattern in force on the run's service day. The index is comparable
+   only within one period of unchanged stops and distances; `stop_id` addresses a stop across time.
+2. Every published version of the feed is read. Each applies from its first calendar day to the day before the next one's; of two that start on the same
+   day, the one fetched later applies.
+3. A period starts on the schedule's date, because `pdist` is measured along that pattern. Each geometry change also records when the buses moved, read
+   from ping positions (ADR-014 point 1). That decides whether arrivals in the changed section count, not which stop list applies: arrivals the pings did
+   not observe there are dropped (ADR-015). A stop table with a geometry change that has no recorded check is not published.
+4. Stops the schedule lacks but Bus Tracker serves are left out, so the table has one source (on routes 8, 65 and 66: route 8 near Halsted & 56th and 57th
+   from 2026-09-20 to 2026-12-10, and the first stop of 4355). They are counted against `getpatterns` before a route is added.
+
+### Consequences
+
+One table answers which stop a distance is, for any date and retired pattern, and the raw-ping rebuild can use it unchanged. Code that assumes one stop
+order or one last stop per pid (`cta.waits._last_ranks`) must take the date. Someone has to check driving at each new geometry change, which blocks a
+rebuild of the table until done. Waits at the stops of point 4 are missing for those dates. The parquet adapter keeps its stop windows (ADR-023 point 4).
+Fallback: if a change is found where Bus Tracker's pattern switched on another day than the schedule, the period takes the day `pdist` switched, in a
+new ADR.
+
+---
+
 ## ADR-023: Phase 1 reads Mansueto's history from the raw pings through our imputation; the parquets become a cross-check
 Date: 2026-12-26
 Status: Accepted (amends ADR-009 and ADR-011; does not supersede either)
