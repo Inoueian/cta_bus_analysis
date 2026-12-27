@@ -1,6 +1,6 @@
 # Spec: Dated pattern stop tables from the archived GTFS
 
-Status: draft
+Status: ready
 Owner: Satoru  ·  Date: 2026-12-26  ·  TODO item: Phase 1, Next — "Dated pattern stop tables from the archived GTFS"
 Tags: `kind:spec source:gtfs stage:fetch stage:clean topic:pattern-catalog`
 
