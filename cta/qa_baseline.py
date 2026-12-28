@@ -37,6 +37,7 @@ ROUTE3_PIDS = ["18414", "18415"]  # on mansueto_2026-07-27_route3.parquet
 PID_6410 = ["6410"]  # on mansueto_6410_last30d.parquet
 ROUTES_8_65_66_PIDS = REPO_ROOT / "notebooks" / "routes_8_65_66_pids.json"
 RAW_DAY = "2026-10-22"  # mansueto_raw_2026-10-22_michigan.csv.gz
+RAW_SERVICE_DAY = "2025-11-14"  # mansueto_raw_2025-11-14 and 2025-11-15_routes8_65_66.csv.gz (specs/raw-ping-view.md Fixtures)
 WAITS_DAY = "2025-12-02"  # mansueto_2025-12-02_routes8_65_66.parquet (specs/wait-time-distribution.md, Fixtures)
 GTFS_MANIFEST = FIXTURES / "gtfs.manifest.json"  # specs/pattern-stop-tables.md Fixtures
 GTFS_ROUTES = ["8", "65", "66"]
@@ -88,6 +89,12 @@ def _mansueto_raw_case() -> pd.DataFrame:
         _, qa = views.run_level_from_mansueto_raw_with_qa([RAW_DAY], pids, csv_dir=FIXTURES, pattern_stops=stops, con=con)
     finally:
         con.close()
+    return qa.rename(columns={"day": "key"})
+
+
+def _raw_service_day_case() -> pd.DataFrame:
+    """QA of the whole-service-day raw view on its two fixture files and the committed stop table; key = day."""
+    _, qa, _ = views.run_level_from_raw_service_days([RAW_SERVICE_DAY], GTFS_ROUTES, csv_dir=FIXTURES)
     return qa.rename(columns={"day": "key"})
 
 
@@ -161,6 +168,7 @@ FIXTURE_CASES = {
     "waits_2025_12_02_routes8_65_66": _waits_case,  # specs/wait-time-distribution.md
     "waits_pool_routes8_65_66": _waits_pool_case,  # specs/pooled-wait-cells.md
     "gtfs_routes8_65_66": _gtfs_case,  # specs/pattern-stop-tables.md
+    "raw_service_day_2025_11_14": _raw_service_day_case,  # specs/raw-ping-view.md
 }
 
 
