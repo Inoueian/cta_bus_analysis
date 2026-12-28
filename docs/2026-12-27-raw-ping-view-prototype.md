@@ -67,7 +67,11 @@ The parquets hold 3.24% more daytime arrivals (22,868 of 706,689 without one of 
 - **The first stop has no truth here.** Buses often start pinging past it, so the 30 s data miss trips there too (route 65 eastbound: a 32 min mean wait).
 - **A ping-free stretch of 1,500 ft or more crossed by 40 or more runs in a day marks an unreported section.** It finds route 8 on 12 of the 13 days of 2025-08-04 to
   08-16 and on all 16 of 2025-11-07 to 11-22, and route 66 west on 12 days of 2025-10-31 to 11-22. Outside those periods it finds 55 pattern-days, among them route 66 west from 2025-01-17
-  to 01-28 and summer weekends on routes 8 and 66, which look like street closures (not checked against notices). Some single-stop hits may be chance.
+  to 01-28 and summer weekends on routes 8 and 66, which look like street closures (not checked against notices).
+- **The section's length limit matters; its run limit hardly does** (added 2026-12-28, notebook section 2). At 40 runs, 1,200, 1,350, 1,500, 1,750 and 2,000 ft find 29, 29, 28, 28 and 28 of route 8's 29
+  known days, and 305, 83, 55, 42 and 30 pattern-days outside the known periods. At 1,500 ft, 30, 40 and 50 runs find the same known days and 57, 55 and 50 others. If pings fall evenly along the
+  ground, the weakest section outside the known periods had about a 1 in 100,000 chance of arising by luck. A stretch buses cross fast also draws fewer pings, so that is not proof of a closure.
+- **Cutting runs at 04:00 instead of keeping them whole would split 3,294 of 624,351**; cutting at midnight splits 12,960.
 - **A stop can be flagged from our own view.** 70 of the 498 stops on the main patterns have over 5% of daytime arrivals extrapolated (9 to 14 per direction), all among the 134 the comparison
   with the parquets flags. The other 64 miss arrivals for other reasons.
 
@@ -75,7 +79,7 @@ The parquets hold 3.24% more daytime arrivals (22,868 of 706,689 without one of 
 
 These ran while prototyping and are not in the notebook. Filling gaps over 660 s inside a trip: errors of 5 to 18 min at the 90th percentile, and mid-route waits move away from the 30 s
 ones (-0.02 to -0.06 min). Limiting an extrapolated arrival by the bus's previous or next trip: almost no effect. One constant pace for every run: median error before
-the first ping 64 to 70 s against 56 on the same uncapped set. Lower limits for an unreported section (1,200 ft, 30 runs): hundreds of ordinary days, mostly one stretch of route 65 west.
+the first ping 64 to 70 s against 56 on the same uncapped set.
 
 ## Corrections to earlier notes
 
