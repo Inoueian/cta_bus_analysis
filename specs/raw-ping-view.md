@@ -11,7 +11,7 @@ First of two specs for the raw-ping rebuild; `specs/raw-ping-rebuild.md` runs th
 When did each route 8, 65 or 66 bus reach each stop of its route, from the first stop to the last, on any day since July 2024? The raw pings answer it
 between a trip's first and last ping only, which makes waits at the first three and last three stops read 3 to 5 minutes long. They also cut every trip at midnight, and
 some days show buses crossing a closed street without a report. This view fills the ends by a checked rule and labels them, keeps trips whole, and drops what no ping supports.
-Now, because Phase 1 reads its history from the raw pings (ADR-023) and the dated stop lists it needs landed on 2026-12-27.
+The rules are ADR-025. Now, because Phase 1 reads its history from the raw pings (ADR-023) and the dated stop lists it needs landed on 2026-12-27.
 
 ## Inputs
 
@@ -152,8 +152,5 @@ day, `lat` 41.8 + `pdist` / 364,000, `lon` -87.6 (so the ground distance agrees 
 
 ## Open questions
 
-1. **Adopt these four rules as a new ADR?** It would amend ADR-009 (run key), ADR-015 and ADR-023. Recommended: yes. (a) A run belongs to the service day of its first ping, 04:00 to 04:00, and is
-   kept whole. (b) Trip ends are extrapolated at the run's own pace for up to 300 s. (c) An extrapolated arrival has no `bracket_gap_s`, so the view needs no new column. (d) An unreported section is a
-   ping-free stretch of 1,500 ft crossed by 40 runs, which replaces ADR-015's per-stop test on raw data. It also drops arrivals on 55 pattern-days outside the periods ADR-015 lists, among them route 66 west
-   from 2025-01-17 to 01-28. `/implement` logs the ADR with `/adr` once this spec is `ready`.
-2. **Leave gaps inside a trip empty?** ADR-023 names them as the likely cause of the gap to the parquets. They are a fifth of it, and filling them makes waits worse against 30 s pings. Recommended: leave them empty.
+None. Settled by the owner, 2026-12-28, and logged as ADR-025: the four rules (whole service days, ends extrapolated for up to 300 s, NaN as the label, unreported sections at 1,500 ft and 40 runs), and gaps over 660 s
+inside a trip stay empty.

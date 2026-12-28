@@ -9,6 +9,42 @@ Statuses:
 - **Deprecated** — no longer in effect, not replaced
 
 ---
+## ADR-025: The raw-ping view keeps trips whole by service day, extrapolates trip ends for up to 300 s, and drops unreported sections
+Date: 2026-12-28
+Status: Accepted (amends ADR-009 point 2, ADR-015 point 1 and ADR-023 points 3 and 4; does not supersede any)
+
+### Context
+
+ADR-023 made the raw pings Phase 1's history source and left three rules to the rebuild: arrivals outside a trip's pings, trips cut at midnight, and stops the
+pings skipped. A prototype measured them on 821 raw days and on eight archive days thinned from one ping per 30 s to one per 5 minutes
+(`docs/2026-12-27-raw-ping-view-prototype.md`, `notebooks/raw_ping_view_prototype.ipynb`). Pings alone leave the median wait 4.6 min too long at the first three
+stops and 2.9 at the last three; extrapolating brings both within 0.1. Of arrivals extrapolated by 240 to 300 s about half exist in the 30 s data, past that a third or
+fewer. 12,960 of 624,351 trips cross midnight and 3,294 cross 04:00. The owner accepted the rules on 2026-12-28.
+
+### Decision
+
+For the view of routes 8, 65 and 66 built from the Mansueto raw day CSVs (`specs/raw-ping-view.md`):
+
+1. **A run belongs to the service day of its first ping, 04:00 to 04:00 Chicago time, and is kept whole.** Its key is vehicle, pid, trip and service day, not `data_date`.
+   Pings of one trip id more than `MAX_RAW_BRACKET_GAP_S` (660 s) apart are given their service day separately.
+2. **Trip ends are extrapolated at the run's own pace over its nearest mile, for up to 300 s** past its first or last ping. Stops farther away get no arrival.
+3. **An extrapolated arrival has `bracket_gap_s` NaN**, and in this source nothing else does. The run-level view gains no column. A stop with over 5% of its
+   arrivals extrapolated is extrapolation-dependent (ADR-023 point 3).
+4. **An unreported section is a stretch of a pattern of 1,500 ft or more with no ping in a day although at least 40 pairs of consecutive pings of one run span it.** That day's arrivals at stops
+   more than 328 ft inside it are dropped for the direction, on every pattern. On raw data this replaces ADR-015's test of each stop alone.
+5. **Gaps over 660 s inside a trip stay empty.** Filling them put the worst tenth of arrivals 5 to 18 min off or more and moved mid-route waits away from the 30 s ones.
+
+### Consequences
+
+The ends of the lines can be read, with a flag, and late-evening trips are whole; each service day needs two day files, so five days before a missing file end at midnight.
+Point 4 drops 21,397 of 42.8 million arrivals, on dates ADR-015 does not list too (route 66 west from 2025-01-17 to 01-28, summer weekends), which look like closures and are not
+checked against notices. Its length limit is the sensitive one: 1,350 ft gives 83 pattern-days outside the known periods, 1,500 ft 55, 2,000 ft 30; 30 or 50 runs instead of 40 changes little. A closure on
+a pattern with fewer than 40 trips a day is missed. Real arrivals inside long gaps are missing (0.7% of the parquets' daytime arrivals). The older
+`run_level_from_mansueto_raw` (Michigan) keeps ADR-009's key. Whether ADR-023's check 6 stays a bar is not decided here. Fallback: if a check on the shipped view
+contradicts a limit, it changes through the spec, the QA table and a new ADR.
+
+---
+
 ## ADR-024: Past stop lists follow the schedule's pattern dates; driving decides only which arrivals count
 Date: 2026-12-27
 Status: Accepted (amends ADR-008, ADR-009 point 6 and ADR-011 point 3; does not supersede any)

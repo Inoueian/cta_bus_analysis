@@ -130,5 +130,5 @@ Hand-built defaults: as `tests/test_waits.py` `_rows` (route `8`, `Northbound`, 
 
 1. **Replace check 6's bar?** ADR-023 asks for a median gap to the parquets within 0.1 min, once the ends are filled. The prototype fills them and reads 0.17 to 0.34. Half of what is left is arrivals the parquets hold
    while the bus sent no ping at all, so the parquets cannot tell us whether our waits are right. Recommended: judge the view by the thinned-archive check (within 0.1 min of 30-second pings) and keep check 6
-   as a reported number. The alternative is to keep the bar, which holds back route waits until someone explains the silent buses. The choice goes into the ADR that `specs/raw-ping-view.md` proposes.
+   as a reported number. The alternative is to keep the bar, which holds back route waits until someone explains the silent buses. The choice gets its own ADR (ADR-025 leaves it open).
 2. **Publish waits at extrapolation-dependent stops with a flag, or leave them out?** Method 7 flags them, as ADR-023 point 3 says. Recommended: flag.
