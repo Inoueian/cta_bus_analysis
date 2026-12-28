@@ -1,6 +1,6 @@
 # Spec: Run-level view of whole service days from raw pings
 
-Status: draft
+Status: ready
 Owner: Satoru  ·  Date: 2026-12-27  ·  TODO item: Phase 1, Next — "Raw-ping view of whole service days"
 Tags: `kind:spec source:mansueto source:gtfs stage:impute stage:view`
 
