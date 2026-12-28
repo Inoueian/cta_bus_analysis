@@ -17,8 +17,12 @@ Modules, one per data source plus the shared layers:
   ``DAY_TYPES`` and ``day_type`` give the eight day types of the distributions (ADR-017), and
   ``RETIRED_PID_FREE_FROM`` the first service date per route with a complete run list
   (specs/wait-time-distribution.md); ``WAIT_DAY_POOLS`` names the adopted pools of day types (ADR-021).
+- ``raw_service_day``: whole service days of routes 8, 65 and 66 from the raw day CSVs: read the day's file and the
+  next day's, clean with a service-day run key, extrapolate trip ends, drop unreported sections, each with QA
+  (specs/raw-ping-view.md, ADR-025).
 - ``views``: the ADR-003 run-level view from any of the three sources (``run_level_from_archive``,
-  ``run_level_from_mansueto``, ``run_level_from_mansueto_raw``), and ``read_run_level``, the reader
+  ``run_level_from_mansueto``, ``run_level_from_mansueto_raw``, and ``run_level_from_raw_service_days`` for whole
+  service days with ``is_extrapolated`` and ``extrapolated_share``), and ``read_run_level``, the reader
   analyses call: one source per route and service date, with a QA table, and ``STOP_KEY``, the
   grouping that makes the run-level rows the stop-level view (ADR-011, specs/run-level-reader.md).
 - ``waits``: the rider's wait at a stop: ``headways`` (exclusions, pairing per stop key across service

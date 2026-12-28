@@ -1,6 +1,8 @@
 """Canonical views (ADR-003): ``run_level_from_archive``, ``run_level_from_mansueto`` and
 ``run_level_from_mansueto_raw`` produce the same run-level table (ADR-004, ADR-009) from the three sources; ``stop_sequence_index`` is the dense getpatterns ``stop_rank``
-on both (specs/mansueto-adapter.md).
+on all three (specs/mansueto-adapter.md). ``run_level_from_raw_service_days`` builds the same table from the raw day CSVs as
+whole service days, with trip ends extrapolated and labelled (``is_extrapolated``, ``extrapolated_share``) and
+``stop_sequence_index`` the dated GTFS table's ``stop_rank`` (ADR-025, specs/raw-ping-view.md).
 
 Analyses read that table through ``read_run_level``, which keeps one source per route and service date
 (``one_source_per_day``, the source ``cta.calendar.primary_source`` names) and counts the rest; ``STOP_KEY`` is
@@ -15,7 +17,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 
-from cta import archive, bustracker, calendar, mansueto, mansueto_raw, stop_validity as _stop_validity
+from cta import archive, bustracker, calendar, gtfs, mansueto, mansueto_raw, raw_service_day, stop_validity as _stop_validity
 from cta.qa import QA_COLUMNS, qa_rows
 
 SOURCE_ARCHIVE = "archive"
@@ -326,6 +328,82 @@ def run_level_from_mansueto_raw(
         days, pids, csv_dir=csv_dir, pattern_stops=pattern_stops, pattern_cache_dir=pattern_cache_dir, con=con
     )
     return view
+
+
+# --- whole service days from raw pings (ADR-025, specs/raw-ping-view.md) -----------------------------
+
+
+def _raw_service_day_view(arr: pd.DataFrame) -> pd.DataFrame:
+    """ADR-003 columns from ``ARRIVAL_COLUMNS`` rows, with the dtypes of ``run_level_from_mansueto_raw`` also when empty."""
+    view = pd.DataFrame(
+        {
+            "run_id": arr["run_id"].astype(str),
+            "route": arr["route"].astype(str),
+            "direction": arr["rtdir"].astype(str),
+            "pattern_id": arr["pid"].astype(str),
+            "stop_id": arr["stpid"].astype(str),
+            "stop_sequence_index": arr["stop_rank"].astype("int64"),
+            "arrival_time": pd.to_datetime(arr["arrival_time"], utc=True),
+            "bracket_gap_s": arr["bracket_gap_s"].astype("float64"),
+            "vehicle_id": arr["vehicle_id"].astype(str),
+            "service_date": arr["service_date"].astype(str),
+        }
+    )
+    view["calendar_flag"] = calendar.calendar_flag(view["service_date"], index=None, source=SOURCE_MANSUETO_RAW).astype(str)
+    view["source"] = pd.Series(SOURCE_MANSUETO_RAW, index=view.index, dtype=str)
+    view = view.sort_values(_READER_ORDER).reset_index(drop=True)
+    return view[RUN_LEVEL_COLUMNS]
+
+
+def run_level_from_raw_service_days(
+    days: list[str], routes: list[str], *, csv_dir: Path, stop_table: pd.DataFrame | None = None
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """(view, QA, unreported sections) of whole service days of ``routes`` from the raw day CSVs (ADR-025).
+
+    Each service day reads its own file and the next day's from ``csv_dir`` (``cta.raw_service_day.build_day``) on
+    its own connection; never touches the network. ``stop_table`` is the dated stop table
+    (``cta.gtfs.load_pattern_stops()`` when None). ``run_id`` is ``<vid>-<pid>-<origtatripno>-<service day>``;
+    ``bracket_gap_s`` is NaN on an extrapolated arrival and on no other (``is_extrapolated``). The QA table has every
+    stage of every day passed in (``MANSUETO_RAW_QA_COLUMNS``), ordered by day as passed, then stage.
+    """
+    if stop_table is None:
+        stop_table = gtfs.load_pattern_stops()
+    dropped = _stop_validity.load_dropped_runs()
+    frames, qas, sections = [], [], []
+    for day in days:
+        arr, qa, sec = raw_service_day.build_day(day, routes, csv_dir, stop_table, dropped)
+        frames.append(arr)
+        qas.append(qa.assign(day=day))
+        sections.append(sec)
+    qa_table = pd.concat(qas, ignore_index=True)[MANSUETO_RAW_QA_COLUMNS] if qas else pd.DataFrame(columns=MANSUETO_RAW_QA_COLUMNS)
+    nonempty = [f for f in frames if len(f)]
+    arr = pd.concat(nonempty, ignore_index=True) if nonempty else (frames[0] if frames else None)
+    if arr is None:
+        arr = pd.DataFrame({c: pd.Series(dtype="object") for c in archive.ARRIVAL_COLUMNS})
+        arr["arrival_time"] = pd.to_datetime(arr["arrival_time"], utc=True)
+    nonempty_sec = [s for s in sections if len(s)]
+    sec = pd.concat(nonempty_sec, ignore_index=True) if nonempty_sec else raw_service_day._empty_sections()
+    return _raw_service_day_view(arr), qa_table, sec.reset_index(drop=True)
+
+
+def is_extrapolated(view: pd.DataFrame) -> pd.Series:
+    """True where the arrival was extrapolated past a run's first or last ping (ADR-025 point 3): source
+    ``mansueto_raw`` and ``bracket_gap_s`` NaN. The parquets' NaN means "no ping times published", not this."""
+    return ((view["source"] == SOURCE_MANSUETO_RAW) & view["bracket_gap_s"].isna()).astype(bool)
+
+
+def extrapolated_share(view: pd.DataFrame) -> pd.DataFrame:
+    """Per stop key: arrivals, extrapolated arrivals, their share, and ``extrapolation_dependent`` (share over
+    ``cta.raw_service_day.MAX_EXTRAPOLATED_SHARE``, ADR-023 point 3); ordered by ``STOP_KEY``."""
+    keys = view[STOP_KEY].astype(str).assign(_x=is_extrapolated(view).astype("int64"))
+    out = keys.groupby(STOP_KEY, sort=True)["_x"].agg(arrivals="size", extrapolated="sum").reset_index()
+    for c in STOP_KEY:
+        out[c] = out[c].astype(str)
+    out["arrivals"] = out["arrivals"].astype("int64")
+    out["extrapolated"] = out["extrapolated"].astype("int64")
+    out["share"] = (out["extrapolated"] / out["arrivals"]).astype("float64")
+    out["extrapolation_dependent"] = (out["share"] > raw_service_day.MAX_EXTRAPOLATED_SHARE).astype(bool)
+    return out
 
 
 # --- one source per route and service date (ADR-011, specs/run-level-reader.md) ---------------------

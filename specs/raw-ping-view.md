@@ -1,6 +1,6 @@
 # Spec: Run-level view of whole service days from raw pings
 
-Status: ready
+Status: done (2026-12-28, branch `claude/project-thread-b862tn`)
 Owner: Satoru  ·  Date: 2026-12-27  ·  TODO item: Phase 1, Next — "Raw-ping view of whole service days"
 Tags: `kind:spec source:mansueto source:gtfs stage:impute stage:view`
 
@@ -91,6 +91,8 @@ Evidence is `docs/2026-12-27-raw-ping-view-prototype.md` unless another source i
 | `tests/fixtures/mansueto_raw_2025-11-15_routes8_65_66.csv.gz` | `full_day_data/2025-11-15.csv` (32,121,274 bytes, Last-Modified 2025-11-17T10:04:19Z, 155,842 rows) | the same, with `tmstmp` before `20251115 06:00` (so the 19 rows of 2025-11-14 23:59 stay) | 631 rows; 20,274 bytes | the same |
 | `tests/fixtures/mansueto_raw_service_day.manifest.json` | new, same shape as `mansueto_raw.manifest.json`, for these two files only: `test_calendar.py` counts the days in the existing one (`files` 1), which stays as it is | — | — | the same |
 | `notebooks/routes_8_65_66_pattern_stops.csv.gz` | existing | | | |
+
+Built 2026-12-28 by `scripts/build_mansueto_raw_fixtures.py --cut service_day`: 10,704 rows, 324,190 bytes, SHA-256 `9d55e5d3…`; 631 rows, 20,274 bytes, `45b3444a…`; both HEADs as recorded above, and a second build gave the same bytes.
 
 Two day files because a service day needs both. 2025-11-14 (a Friday) has route 8 unreported around the Halsted closure and route 66 west unreported near the Chicago Avenue bridge.
 Every unmarked number below comes from code other than the implementation: the fixture numbers from section 4 of `notebooks/raw_ping_view_prototype.ipynb`, the hand-built ones from
