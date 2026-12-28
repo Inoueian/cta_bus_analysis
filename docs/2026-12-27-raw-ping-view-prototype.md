@@ -1,6 +1,6 @@
 # Raw-ping view prototype: extrapolating trip ends by up to 5 minutes brings waits at the end stops from 3 to 5 min off to within 0.1 (median); ADR-023's check 6 still reads 0.17 to 0.34 min (measured 2026-12-27)
 
-Tags: `kind:measurement source:mansueto source:archive stage:impute stage:view topic:metrics`
+Tags: `kind:measurement source:mansueto source:archive stage:impute stage:view`
 
 Measured for `specs/raw-ping-view.md` and `specs/raw-ping-rebuild.md` (TODO.md Phase 1, "Rebuild the Phase 1 view from raw pings"; ADR-023, ADR-024).
 It follows `docs/2026-12-25-mansueto-raw-vs-parquet.md`, which found that raw pings give no arrival before a trip's first ping or after its last.
@@ -39,8 +39,8 @@ parquet comparison; (4) the fixture day 2025-11-14.
 
 Arrivals between pings are 41 s and 78 s off at the same quantiles, most of it the truncated minute (playbook "Mansueto raw `tmstmp` is truncated to the minute").
 
-**All raw days**: 624,351 runs, 40,091,030 arrivals between pings, 2,698,924 extrapolated (1,231,917 more were over 300 s), 21,397 dropped in unreported sections,
-42,768,557 kept. 12,960 runs have pings on both sides of midnight.
+**All raw days** (rerun 2026-12-28 keeping each bus's 23:59 poll, below): 624,450 runs, 40,105,179 arrivals between pings, 2,696,427 extrapolated (1,227,799 more were over
+300 s), 21,467 dropped in unreported sections, 42,780,139 kept. 13,762 runs have pings on both sides of midnight.
 
 **Check 6 of ADR-023** (20 days; stops not flagged; our stop mean wait minus the parquet's, min, median over stops)
 
@@ -71,9 +71,12 @@ The parquets hold 3.24% more daytime arrivals (22,868 of 706,689 without one of 
 - **The section's length limit matters; its run limit hardly does** (added 2026-12-28, notebook section 2). At 40 runs, 1,200, 1,350, 1,500, 1,750 and 2,000 ft find 29, 29, 28, 28 and 28 of route 8's 29
   known days, and 305, 83, 55, 42 and 30 pattern-days outside the known periods. At 1,500 ft, 30, 40 and 50 runs find the same known days and 57, 55 and 50 others. If pings fall evenly along the
   ground, the weakest section outside the known periods had about a 1 in 100,000 chance of arising by luck. A stretch buses cross fast also draws fewer pings, so that is not proof of a closure.
-- **Cutting runs at 04:00 instead of keeping them whole would split 3,294 of 624,351**; cutting at midnight splits 12,960.
+- **Cutting runs at 04:00 instead of keeping them whole would split 3,294 of 624,351**; cutting at midnight splits 13,762.
 - **A stop can be flagged from our own view.** 70 of the 498 stops on the main patterns have over 5% of daytime arrivals extrapolated (9 to 14 per direction), all among the 134 the comparison
   with the parquets flags. The other 64 miss arrivals for other reasons.
+
+- **A file's rows dated the evening before are each bus's 23:59 poll, not stale rows** (added 2026-12-28). 9,941 such rows over the 821 files, about 16 a day, almost all at
+  23:59. Only 4 of them are also in that evening's own file (same vehicle and minute), and they come a median 5 minutes after the bus's last fix there. The view keeps them.
 
 ## Tried and left out
 
@@ -84,6 +87,8 @@ the first ping 64 to 70 s against 56 on the same uncapped set.
 ## Corrections to earlier notes
 
 - `docs/2026-12-25-mansueto-raw-vs-parquet.md` expected the end arrivals to bring check 6 near 0.1 min. They close about a fifth of the gap.
+- The playbook gotcha "Mansueto raw day files are calendar days, not service days" and `specs/mansueto-raw-adapter.md` call a file's rows dated the evening before stale.
+  They are the evening's last poll, found in no other file (Facts confirmed). The Michigan adapter still drops them; the 2026-10-22 count of 4 is unchanged.
 - ADR-015 lists route 8 and route 66 west as the unreported periods of 2025. Route 66 west in January 2025, and single weekends, fit the same description.
 
 ## How to re-check
