@@ -31,7 +31,7 @@ are not published before it.
 | Headways | `cta.waits.headways(view, pattern_stops, *, dated_stops=None, index=None, hold_archive=...)` | unchanged | unchanged; same QA stages and reasons |
 | Waits | `scripts/route_waits.py`, one new file `extrapolated.csv` | `cta.views.extrapolated_share` columns | one row per stop key with an arrival in the window |
 | Build note | `docs/<date>-raw-ping-view-qa.md` (`/finding`) | — | — |
-| Docs | CLAUDE.md Data sources (raw CSV row: declared window; parquet row); README.md lines on Mansueto's coverage; `cta/calendar.py` and `scripts/route_run_level.py` docstrings; `docs/playbook.md`: "Live `getpatterns` no longer fits …" (Fix), "Route 65 weekdays …" and "Route 8 Saturdays …" (Fix: read the raw view), "Read the run-level view for an analysis"; TODO.md items that wait for the raw-ping view: "Travel-time method", "Travel-time profiles", "Time-series", "Block the faulty Mansueto parquet dates", "Service date of late-evening Mansueto runs", "Mansueto trips carried twice across midnight", "Keep Mansueto's arrivals before 2024-09-03", "Route 8 before / during at the closed Halsted blocks" | — | — |
+| Docs | CLAUDE.md Data sources (raw CSV row: declared window; parquet row); README.md lines on Mansueto's coverage; `cta/calendar.py`, `scripts/route_run_level.py` and `scripts/route_waits.py` docstrings (the last: four files, not three); `docs/playbook.md`: "Live `getpatterns` no longer fits …" (Fix), "Route 65 weekdays …" and "Route 8 Saturdays …" (Fix: read the raw view), "Read the run-level view for an analysis"; TODO.md items that wait for the raw-ping view: "Travel-time method", "Travel-time profiles", "Time-series", "Block the faulty Mansueto parquet dates", "Service date of late-evening Mansueto runs", "Mansueto trips carried twice across midnight", "Keep Mansueto's arrivals before 2024-09-03", "Route 8 before / during at the closed Halsted blocks" | — | — |
 
 ## Method
 
@@ -51,8 +51,8 @@ Prior art to copy: `cta/mansueto_raw.py` `fetch_day` (HEAD guard, `.part`, metad
 5. **Look up the last stop by date.** With `dated_stops` (a dated stop table), a `mansueto_raw` row whose pid is in it is a last-stop arrival when its `stop_sequence_index` is the largest `stop_rank` in force on its
    `service_date`; no period that day raises `ValueError` naming pid and day. Every other row uses `pattern_stops`, as now, and only those rows' pids must be in it.
 6. **Pass both to the waits.** `scripts/route_waits.py` passes `cta.gtfs.load_pattern_stops()` as `dated_stops`, and asks the getpatterns cache only for the pids of rows Method 5 leaves to it.
-7. **Say which stops rest on extrapolation.** `scripts/route_waits.py` also reads `bracket_gap_s` and writes `extrapolated.csv`: `cta.views.extrapolated_share` over the `mansueto_raw` arrivals from `--start` to `--end` whose Chicago hour is in `--hours`
-   (a window with no such arrival writes the header only). The parquets do not say which arrivals Mansueto extrapolated, so their rows are left out rather than counted as observed.
+7. **Say which stops rest on extrapolation.** `scripts/route_waits.py` also reads `bracket_gap_s` and writes `extrapolated.csv`: `cta.views.extrapolated_share` over the `mansueto_raw` arrivals from `--start` to `--end` whose Chicago hour is in `--hours` (every hour without it),
+   one route after another in `--routes` order, each in `STOP_KEY` order (a window with no such arrival writes the header only). The parquets do not say which arrivals Mansueto extrapolated, so their rows are left out rather than counted as observed.
    Waits at `extrapolation_dependent` stops are published, and any table or figure that shows one names it as such (ADR-026 point 2).
 8. **Keep the parquet fixtures as parquet tests.** `cta.qa_baseline.waits_headways` stops calling `one_source_per_day`: its view has one source, which is no longer the primary one in 2025. No baseline row moves.
 9. **Build, check, and write the note.** Run the script over the whole window. The note gives QA totals, time taken, the sections, and checks 1 to 6 of `docs/2026-12-25-mansueto-raw-vs-parquet.md`
@@ -112,10 +112,10 @@ Hand-built defaults: as `tests/test_waits.py` `_rows` (route `8`, `Northbound`, 
   - source `mansueto` on 2025-11-23, route `8` → 2 kept (rank 4 is `pattern_stops`' last). *Pins:* Method 5. *Catches:* dating the parquets' ranks, which come from `getpatterns`.
   - a pid only in `dated_stops` → kept; on 2026-01-05 → `ValueError` naming pid and day. *Pins:* Method 5.
 - [ ] `test_route_waits_dated_stops` (hand-built root in the style of `tests/test_route_waits.py`; `tests/fixtures/getpatterns/`):
-  - route `65`, retired pid `2095`, two arrivals on 2026-04-15 at rank 10 → one headway, and no request for `2095` in the cache. *Pins:* Method 6. *Catches:* a `FileNotFoundError` on every retired pid.
+  - route `65`, retired pid `2095`, `Eastbound`, stop `15559` (its rank 10 that day, of 0 to 56), arrivals at 07:00 and 07:10 on 2026-04-15, `--start` and `--end` that day → one headway, and no request for `2095` in the cache (`bustracker.pattern_stops_table` replaced by a spy). *Pins:* Method 6. *Catches:* a `FileNotFoundError` on every retired pid.
 - [ ] `test_route_waits_extrapolated` (hand-built root, `--hours 6-20`):
   - 20 arrivals at one stop from 07:00 in the window, 2 with `bracket_gap_s` NaN, and 5 more, all NaN, at 05:00 and on the day before `--start` → one row: 20 arrivals, 2 extrapolated, share 0.1, `extrapolation_dependent` True. *Pins:* Method 7. *Catches:* counting the padded days.
-  - `--start 2024-07-01 --end 2024-07-31`, 5 arrivals of source `mansueto` on 2024-07-05 and 10 of `mansueto_raw` on 2024-07-15, 1 of them NaN → 10 arrivals, 1 extrapolated, share 0.1. *Pins:* Method 7. *Catches:* counting the parquets' arrivals as observed.
+  - `--start 2024-07-01 --end 2024-07-31`, 5 arrivals of source `mansueto` on 2024-07-05 and 10 of `mansueto_raw` on 2024-07-15, all from 07:00, 1 of the raw ones NaN → 10 arrivals, 1 extrapolated, share 0.1. *Pins:* Method 7. *Catches:* counting the parquets' arrivals as observed.
 - [ ] `test_baseline_matches_fixtures` (existing, `tests/fixtures/qa_baseline.csv`):
   - → the two waits cases keep every row. *Pins:* Method 8.
 
