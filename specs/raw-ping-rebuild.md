@@ -27,7 +27,7 @@ are not published before it.
 |---|---|---|---|
 | Coverage | `cta.calendar.MANSUETO_RAW_FIRST_DAY` = `"2024-07-08"`; `MANSUETO_RAW_MISSING_DAYS` gains 2026-07-28 to 2026-08-12; the raw row of `_EVIDENCE` | as today, dates in order | — |
 | Route cut of a day file | `cta.mansueto_raw.fetch_day_routes(day, dest_dir, routes) -> Path` | `<day>.csv.gz`: the header and the routes' lines, verbatim; `<day>.meta.json`: `fetch_day`'s keys plus `routes` (sorted list of `str`) and `rows_kept` | one file per day |
-| Built view | `scripts/route_run_level.py --source mansueto_raw [--routes 8 65 66] [--fetch] [--start] [--end]` → `data/route_run_level/source=mansueto_raw/<service day>.parquet`, `qa_mansueto_raw.csv`, `unreported_sections.csv` | the view's three outputs | one parquet per service day |
+| Built view | `scripts/route_run_level.py --source mansueto_raw [--fetch] [--start] [--end] [--raw-cuts-dir]` → `data/route_run_level/source=mansueto_raw/<service day>.parquet`, `qa_mansueto_raw.csv`, `unreported_sections.csv` | the view's three outputs | one parquet per service day |
 | Headways | `cta.waits.headways(view, pattern_stops, *, dated_stops=None, index=None, hold_archive=...)` | unchanged | unchanged; same QA stages and reasons |
 | Waits | `scripts/route_waits.py`, one new file `extrapolated.csv` | `cta.views.extrapolated_share` columns | one row per stop key with an arrival in the window |
 | Build note | `docs/<date>-raw-ping-view-qa.md` (`/finding`) | — | — |
@@ -44,14 +44,17 @@ Prior art to copy: `cta/mansueto_raw.py` `fetch_day` (HEAD guard, `.part`, metad
    (gzip, `mtime=0`), then the metadata, and removes the full file. It returns a cached cut without a download when its bytes, Last-Modified and `routes` match. It raises `ValueError` and
    changes nothing when any of them differs, and `FileNotFoundError` on a 404.
 3. **Build by route, not by pid.** `build_mansueto_raw(days, routes, *, csv_dir, out_dir, fetch)` returns (QA, sections). It calls the new view one day at a time and writes one parquet each. With `fetch` it fetches each
-   day and the day after the last; the view allows that next file to be missing, so a 404 on it (2026-10-28) is not an error. A day without a file gets the `coverage` / `missing_day_file` QA row it gets today. `--routes` defaults to 8, 65 and 66; cuts live in `data/mansueto_raw_routes_8_65_66/` (`--raw-dir`). Delete
+   day and the day after the last. The view accepts a missing next-day file without a word, so check it here: when the next day is in the declared coverage of `mansueto_raw` (`cta.calendar`) and has no file, raise
+   `FileNotFoundError` naming it before writing the day (2024-07-08 without its next file loses 2,014 of 51,745 arrivals). When it is outside (2026-07-28, 2026-10-28), build the day. A day without a file gets the `coverage` / `missing_day_file` QA row it gets today. The script always builds routes 8, 65 and 66 (a constant, no option: a run
+   for fewer would replace whole-day files and drop the others). Cuts live in `data/mansueto_raw_routes_8_65_66/`, a new option `--raw-cuts-dir`; `--raw-dir` stays the folder of full files that `--write-validity` reads, since a
+   full file and a cut of one day in one folder make `day_file` raise. Delete
    `raw_pattern_length`, `pattern_lengths_mi` and `raw_pattern_length.csv`: `scripts/pattern_stops.py --check-pings` answers that question by date.
 4. **Apply the retired-pid cut to the parquets only.** In `headways`, `run_list_incomplete` takes a row before `RETIRED_PID_FREE_FROM[route]` only when its source is `mansueto`. The dated tables hold
    every retired pid, so a raw date is complete.
 5. **Look up the last stop by date.** With `dated_stops` (a dated stop table), a `mansueto_raw` row whose pid is in it is a last-stop arrival when its `stop_sequence_index` is the largest `stop_rank` in force on its
    `service_date`; no period that day raises `ValueError` naming pid and day. Every other row uses `pattern_stops`, as now, and only those rows' pids must be in it.
 6. **Pass both to the waits.** `scripts/route_waits.py` passes `cta.gtfs.load_pattern_stops()` as `dated_stops`, and asks the getpatterns cache only for the pids of rows Method 5 leaves to it.
-7. **Say which stops rest on extrapolation.** `scripts/route_waits.py` also reads `bracket_gap_s` and writes `extrapolated.csv`: `cta.views.extrapolated_share` over the `mansueto_raw` arrivals from `--start` to `--end` whose Chicago hour is in `--hours` (every hour without it),
+7. **Say which stops rest on extrapolation.** `scripts/route_waits.py` also reads `bracket_gap_s` and writes `extrapolated.csv`: `cta.views.extrapolated_share` over the `mansueto_raw` arrivals whose Chicago date (of `arrival_time`, not `service_date`) is from `--start` to `--end` and whose hour is in `--hours` (every hour without it),
    one route after another in `--routes` order, each in `STOP_KEY` order (a window with no such arrival writes the header only). The parquets do not say which arrivals Mansueto extrapolated, so their rows are left out rather than counted as observed.
    Waits at `extrapolation_dependent` stops are published, and any table or figure that shows one names it as such (ADR-026 point 2).
 8. **Keep the parquet fixtures as parquet tests.** `cta.qa_baseline.waits_headways` stops calling `one_source_per_day`: its view has one source, which is no longer the primary one in 2025. No baseline row moves.
@@ -76,7 +79,8 @@ Prior art to copy: `cta/mansueto_raw.py` `fetch_day` (HEAD guard, `.part`, metad
 | `tests/fixtures/mansueto_raw_2025-11-14_routes8_65_66.csv.gz`, `…2025-11-15…` | `specs/raw-ping-view.md` | | | |
 | `tests/fixtures/mansueto_raw_2026-10-22_michigan.csv.gz`, `tests/fixtures/mansueto_2025-10-14_routes8_65_66.parquet`, `tests/fixtures/mansueto_2025-12-02_routes8_65_66.parquet`, `tests/fixtures/getpatterns/`, `notebooks/routes_8_65_66_pattern_stops.csv.gz` | existing | | | |
 
-The numbers under Changed assertions were measured on 2026-12-27 by making Method 1, 4 and 8 on a scratch copy and running the test files that read coverage, and again on 2026-12-28 with the whole suite, after the view landed: the same tests move. Hand-built numbers follow from Method; the fixture counts are
+The numbers under Changed assertions were measured on 2026-12-27 by making Method 1, 4 and 8 on a scratch copy and running the test files that read coverage, and again on 2026-12-28 with the whole suite, after the view landed: the same tests move.
+The cases of Methods 1 and 4 to 7 passed on 2026-12-28 on a trial build of those steps, thrown away afterwards. Hand-built numbers follow from Method; the fixture counts are
 those of `specs/raw-ping-view.md`.
 
 ## Acceptance tests
@@ -105,6 +109,8 @@ Hand-built defaults: as `tests/test_waits.py` `_rows` (route `8`, `Northbound`, 
   - a 404 → `FileNotFoundError`. *Pins:* Method 2.
 - [ ] `test_build_raw_service_days` (`tests/fixtures/mansueto_raw_2025-11-14_routes8_65_66.csv.gz` and `…2025-11-15…`):
   - `["2025-11-14", "2026-10-17"]`, no fetch → `2025-11-14.parquet` equals the view's one-day call; `2026-10-17` has the `missing_day_file` row and no parquet; 9 sections. *Pins:* Method 3.
+  - the 2025-11-14 file alone in `tmp_path` → `FileNotFoundError` naming 2025-11-15, no parquet. *Pins:* Method 3. *Catches:* a day cut short at midnight without a trace.
+  - hand-built: one file, 2026-07-27, one route `8` run of pid `9368` with fixes at 10:00 and 10:05 at 1,500 and 6,500 ft → its parquet is written. *Pins:* Method 3. *Catches:* refusing the last day before a declared hole.
 - [ ] `test_headways_retired_pid_cut_by_source` (hand-built, route `65`, two arrivals at 07:00 and 07:10):
   - source `mansueto_raw` → 2 in, 2 out, one headway; source `mansueto` → 2 in, 0 out, `run_list_incomplete` 2. *Pins:* Method 4. *Catches:* removing the cut for both.
 - [ ] `test_headways_dated_last_stop` (hand-built; `dated_stops` has `P1` with ranks 0 to 4 from 2025-11-01 to 11-22 and 0 to 2 from 2025-11-23 to 12-31; stop `S2`, rank 2; arrivals at 07:00 and 07:10):
