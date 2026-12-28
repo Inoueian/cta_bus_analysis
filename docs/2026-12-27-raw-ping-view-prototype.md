@@ -71,7 +71,7 @@ The parquets hold 3.24% more daytime arrivals (22,868 of 706,689 without one of 
 - **The section's length limit matters; its run limit hardly does** (added 2026-12-28, notebook section 2). At 40 runs, 1,200, 1,350, 1,500, 1,750 and 2,000 ft find 29, 29, 28, 28 and 28 of route 8's 29
   known days, and 305, 83, 55, 42 and 30 pattern-days outside the known periods. At 1,500 ft, 30, 40 and 50 runs find the same known days and 57, 55 and 50 others. If pings fall evenly along the
   ground, the weakest section outside the known periods had about a 1 in 100,000 chance of arising by luck. A stretch buses cross fast also draws fewer pings, so that is not proof of a closure.
-- **Cutting runs at 04:00 instead of keeping them whole would split 3,294 of 624,351**; cutting at midnight splits 13,762.
+- **Cutting runs at 04:00 instead of keeping them whole would split 3,294 of 624,450**; cutting at midnight splits 13,762.
 - **A stop can be flagged from our own view.** 70 of the 498 stops on the main patterns have over 5% of daytime arrivals extrapolated (9 to 14 per direction), all among the 134 the comparison
   with the parquets flags. The other 64 miss arrivals for other reasons.
 

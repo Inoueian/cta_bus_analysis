@@ -26,12 +26,12 @@ The rules are ADR-025. Now, because Phase 1 reads its history from the raw pings
 | Output | Path / function | Schema | Grain |
 |---|---|---|---|
 | Stages | new module `cta/raw_service_day.py`: `read_positions(con, day, routes, csv_dir)`, `clean_fixes(con, day, positions, stop_table, dropped_runs)`, `extrapolate_ends(con, day, fixes, arrivals, pattern_stops)`, `drop_unreported(con, day, fixes, arrivals, pattern_stops)` | `read_positions`: `POSITION_COLUMNS`; `clean_fixes`: `cta.archive.CLEAN_FIX_COLUMNS`; `extrapolate_ends`: `cta.archive.ARRIVAL_COLUMNS`, the added arrivals only; `drop_unreported`: (the arrivals it keeps, `ARRIVAL_COLUMNS`; the sections below). Each records its QA stage on `con` | positions: one per CSV row; fixes: one per (run, time); arrivals: one per (run, stop) |
-| **View** | `cta.views.run_level_from_raw_service_days(days, routes, *, csv_dir, stop_table=None) -> (view, qa, sections)`; `stop_table=None` loads the committed table | `cta.views.RUN_LEVEL_COLUMNS` with the dtypes of `run_level_from_mansueto_raw`; `source` is `"mansueto_raw"`; `run_id` is `<vid>-<pid>-<origtatripno>-<service day>`; `service_date` is the service day; `bracket_gap_s` is NaN on an extrapolated arrival and on no other; `stop_sequence_index` is the dated table's `stop_rank`; sorted as that view | one row per (run, stop) |
-| Unreported sections | third value of the view | `service_date`, `route`, `pattern_id`: `str`; `from_ft`, `to_ft`: `float64`; `runs`, `stops`: `int64` (runs that crossed it; stops of the pattern dropped); ordered by `service_date`, `pattern_id`, `from_ft` | one row per (day, pid, section) |
-| QA | second value of the view | `cta.views.MANSUETO_RAW_QA_COLUMNS` (`day` + `cta.qa.QA_COLUMNS`) | every day passed in gets every stage, 0 in and 0 out when nothing reaches it; ordered by day as passed, then stage `read`, `clean`, `pairs`, `impute`, `extrapolate`, `unreported` |
+| **View** | `cta.views.run_level_from_raw_service_days(days, routes, *, csv_dir, stop_table=None) -> (view, qa, sections)`; `stop_table=None` loads the committed table | `cta.views.RUN_LEVEL_COLUMNS` with the dtypes of `run_level_from_mansueto_raw`, also when no row is left; `source` is `"mansueto_raw"`; `run_id` is `<vid>-<pid>-<origtatripno>-<service day>`; `service_date` is the service day; `bracket_gap_s` is NaN on an extrapolated arrival and on no other; `stop_sequence_index` is the dated table's `stop_rank`; sorted as that view | one row per (run, stop) |
+| Unreported sections | third value of the view | `service_date`, `route`, `pattern_id`: `str`; `from_ft`, `to_ft`: `float64`; `runs`, `stops`: `int64` (runs that crossed it; stops of the pattern dropped), the same with no section; ordered by `service_date`, `pattern_id`, `from_ft` | one row per (day, pid, section) |
+| QA | second value of the view | `cta.views.MANSUETO_RAW_QA_COLUMNS` (`day` + `cta.qa.QA_COLUMNS`) | every day passed in gets every stage, 0 in and 0 out when nothing reaches it; within a stage one row per reason that dropped something, or one with `reason` missing and `count` 0 (`cta.qa.qa_rows`); ordered by day as passed, then stage `read`, `clean`, `pairs`, `impute`, `extrapolate`, `unreported` |
 | Label | `cta.views.is_extrapolated(view) -> Series` | `bool`, the view's index | one per row; True where `source` is `"mansueto_raw"` and `bracket_gap_s` is NaN |
 | Extrapolated share | `cta.views.extrapolated_share(view) -> DataFrame` | `STOP_KEY` (`str`), `arrivals`, `extrapolated`: `int64`; `share`: `float64`; `extrapolation_dependent`: `bool`; ordered by `STOP_KEY` | one row per stop key in the view |
-| Fixture builder | `scripts/build_mansueto_raw_fixtures.py`: a list of cuts, each with its day, route list and an optional `tmstmp` bound; the Michigan cut stays the default and byte-identical | — | — |
+| Fixture builder | `scripts/build_mansueto_raw_fixtures.py`: a list of cuts, each with its day, route list, optional `tmstmp` bound and manifest name; the Michigan cut stays the default and byte-identical | — | — |
 | QA baseline | `cta.qa_baseline.FIXTURE_CASES["raw_service_day_2025_11_14"]`, key = day, recorded with `/qa` | — | — |
 | Docs | `cta/__init__.py` (module list and the `views` line); `cta/views.py` docstring (three sources, "dense getpatterns `stop_rank`"); `docs/playbook.md`: "Raw pings give no arrival before a trip's first ping or after its last" ("nothing in `cta/` adds them yet"), "Mansueto raw day files are calendar days, not service days" (name this view, which stitches the files and keeps the 23:59 rows), "`bracket_gap_s` NaN means unknown, not zero" (add this source's meaning), "Bus Tracker stops reporting buses that are off their pattern" (name `drop_unreported`), "Live `getpatterns` no longer fits …" ("though the views do not read it until the raw-ping rebuild") | — | — |
 
@@ -40,15 +40,15 @@ The rules are ADR-025. Now, because Phase 1 reads its history from the raw pings
 Prior art to copy: `notebooks/raw_ping_view_prototype.ipynb` section 0 (the whole view, once); `cta/views.py` `run_level_from_mansueto_raw_with_qa`
 (assembly); `cta/mansueto_raw.py` `clean_fixes` (reasons in order, `archive._record_qa`); `tests/test_views_mansueto_raw.py`.
 
-The existing `run_level_from_mansueto_raw`, its run key and its tests stay as they are: the Michigan work reads other routes, for which there is no dated table.
+The view passes `cta.stop_validity.load_dropped_runs()` to `clean_fixes`. The existing `run_level_from_mansueto_raw`, its run key and its tests stay as they are: the Michigan work reads other routes, for which there is no dated table.
 Each day uses its own `cta.mansueto_raw.open_db()` connection.
 
 1. **Read the day's file and the next day's.** Keep the rows of `routes`. A missing file for the day raises
-   `FileNotFoundError`. A missing file for the next day is allowed: the day then ends at midnight (5 days: 2026-07-27, 09-29, 10-01, 10-15 and 10-27).
+   `FileNotFoundError`. A missing file for the next day is allowed: the day then ends with its own file's last poll, near 23:55 (5 days: 2026-07-27, 09-29, 10-01, 10-15 and 10-27).
    Stage `read`: rows of both files in, rows of the routes out (`other_route`).
 2. **Drop fixes that cannot be placed**, in this order: a null vehicle, pid, trip, `tmstmp` or `pdist` (`null_run_key_or_pdist`); a time in the hour the clocks go
    back (`dst_ambiguous_time`). Read no meaning into `data_date` and drop nothing for it: the rows a file holds from the evening before are each bus's 23:59 poll,
-   absent from that day's own file (9,941 rows over 821 files, 4 of them repeated there; `docs/2026-12-27-raw-ping-view-prototype.md`). Steps 2 and 3 are stage `clean`, reasons in the order given.
+   absent from that day's own file (9,941 rows over 821 files, 4 of them repeated there; `docs/2026-12-27-raw-ping-view-prototype.md`). Steps 2 and 3 are stage `clean`, reasons in the order given. With no fix left, return `CLEAN_FIX_COLUMNS` with their usual dtypes (`vehicle_ts` UTC, `pdist`, `lat`, `lon` float): `fix_pairs` fails on an untyped empty frame.
 3. **Give each fix a service day.** Within one (vehicle, pid, trip), in time order, fixes no more than `MAX_RAW_BRACKET_GAP_S` apart form a chain. The whole
    chain takes `cta.gtfs.service_day` of its first fix. Then drop, in this order: fixes of another service day (`other_service_day`); a pid with no pattern in force that day
    (`no_pattern_on_day`); a second fix of a run at the same time, keeping the smallest `pdist` (`duplicate_fix`); and runs on the ADR-015 list (`run_unobserved`), matched on route, pid,
@@ -81,15 +81,15 @@ Evidence is `docs/2026-12-27-raw-ping-view-prototype.md` unless another source i
 | `MIN_SECTION_FT` | 1,500 | The shortest ping-free stretch at which hits on ordinary days level off: 305, 83, 55, 42 and 30 pattern-days outside the known periods at 1,200, 1,350, 1,500, 1,750 and 2,000 ft. It finds 28 of route 8's 29 known days | 1,500 to 2,000 ft are all defensible; under 1,350 ft adds hundreds of ordinary pattern-days |
 | `MIN_CROSSING_RUNS` | 40 | Enough crossings with no ping inside that luck is ruled out (at most about 1 in 6,000 for a section, if pings fall evenly along the ground). The result hardly depends on it: 30, 40 and 50 give the same known days and 57, 55 and 50 others | a closure on a pattern with fewer than 40 trips a day is missed |
 | `MAX_STOP_PING_DISTANCE_FT` | 328 (existing) | A stop within 100 m of a ping was observed. ADR-015 point 1 | — |
-| `MAX_EXTRAPOLATED_SHARE` | 0.05 | ADR-023 point 3: under 95% of runs observed between pings. Flags 70 stops, 9 to 14 per direction, all among the 134 flagged against the parquets | 0.10 flags fewer; not measured |
+| `MAX_EXTRAPOLATED_SHARE` | 0.05 | ADR-023 point 3: under 95% of runs observed between pings. Over the daytime arrivals of 20 days it flags 70 of the main patterns' 498 stops, 9 to 14 per direction, all among the 134 flagged against the parquets | 0.10 flags fewer; not measured |
 
 ## Fixtures
 
 | Fixture | Built from (public file) | Cut | Rows / bytes | Builder |
 |---|---|---|---|---|
-| `tests/fixtures/mansueto_raw_2025-11-14_routes8_65_66.csv.gz` | `full_day_data/2025-11-14.csv` (43,962,329 bytes, Last-Modified 2025-11-16T10:04:14Z, 212,342 rows) | header and every line with `rt` 8, 65 or 66, verbatim, in source order; gzip `mtime=0`, no file name | 10,704 rows; 324,190 bytes | `scripts/build_mansueto_raw_fixtures.py`, extended to a list of cuts; the Michigan cut and its manifest entry stay byte-identical |
+| `tests/fixtures/mansueto_raw_2025-11-14_routes8_65_66.csv.gz` | `full_day_data/2025-11-14.csv` (43,962,329 bytes, Last-Modified 2025-11-16T10:04:14Z, 212,342 rows) | header and every line with `rt` 8, 65 or 66, verbatim, in source order; gzip `mtime=0`, no file name | 10,704 rows; 324,190 bytes | `scripts/build_mansueto_raw_fixtures.py`, extended to a list of cuts; the Michigan cut and its manifest stay byte-identical |
 | `tests/fixtures/mansueto_raw_2025-11-15_routes8_65_66.csv.gz` | `full_day_data/2025-11-15.csv` (32,121,274 bytes, Last-Modified 2025-11-17T10:04:19Z, 155,842 rows) | the same, with `tmstmp` before `20251115 06:00` (so the 19 rows of 2025-11-14 23:59 stay) | 631 rows; 20,274 bytes | the same |
-| `tests/fixtures/mansueto_raw.manifest.json` | existing; gains the two files | — | — | the same |
+| `tests/fixtures/mansueto_raw_service_day.manifest.json` | new, same shape as `mansueto_raw.manifest.json`, for these two files only: `test_calendar.py` counts the days in the existing one (`files` 1), which stays as it is | — | — | the same |
 | `notebooks/routes_8_65_66_pattern_stops.csv.gz` | existing | | | |
 
 Two day files because a service day needs both. 2025-11-14 (a Friday) has route 8 unreported around the Halsted closure and route 66 west unreported near the Chicago Avenue bridge.
@@ -101,7 +101,7 @@ a scratch run of the same prototype on those inputs, checked by hand from Method
 `tests/test_raw_service_day.py`. No network, nothing under `data/`. No existing assertion moves.
 
 Hand-built defaults: day files written under `tmp_path`; `routes=["8"]`; service day 2025-11-14 (a Friday); every fix route `8`, pid `9368`, vehicle `100`, trip `1`, `data_date` the file's
-day, `lat` 41.8 + `pdist` / 364,000, `lon` -87.6 (so the ground distance agrees with `pdist`); an empty dropped-run list; a stop table with `9368` Southbound, 2025-11-01 to 2025-11-30, stops `S0` to
+day, `lat` 41.8 + `pdist` / 364,000, `lon` -87.6 (so the ground distance agrees with `pdist`); the committed dropped-run list, which names no default run; a stop table with `9368` Southbound, 2025-11-01 to 2025-11-30, stops `S0` to
 `S6` at 0, 1,000, 2,500, 6,000, 9,000, 12,000 and 15,000 ft; a next-day file with a header and no rows. The default run has fixes at 10:00, 10:05 and 10:10 at 1,500, 6,500 and 12,500 ft. Times are Chicago, ± 0.1 s. A case names only what differs, and a time with no date is on the file's day.
 
 - [ ] `test_service_day_of_runs` (hand-built):
@@ -112,7 +112,7 @@ day, `lat` 41.8 + `pdist` / 364,000, `lon` -87.6 (so the ground distance agrees 
 - [ ] `test_clean_exclusions` (hand-built, one fix added to the default run in each case):
   - in turn: a null trip; vehicle `777` at 2025-11-13 23:59, `data_date` 2025-11-13; a second fix at 10:05 at 7,000 ft; a fix of pid `9999` → one row counted under `null_run_key_or_pdist`, `other_service_day`, `duplicate_fix`, `no_pattern_on_day`; the arrivals are the default run's. *Pins:* Method 2, 3. *Catches:* keeping the larger `pdist`.
   - service day 2025-11-02, the default run at 10:00, and a fix at 01:30 → `dst_ambiguous_time` 1. *Pins:* Method 2.
-  - route 8, pid `9368`, vehicle `1286`, service day 2025-11-24, the committed dropped-run list: the default run starting 18:19 → no row, `run_unobserved` 3; starting 18:14 → seven arrivals. *Pins:* Method 3. *Catches:* dropping every trip of that bus.
+  - route 8, pid `9368`, vehicle `1286`, service day 2025-11-24 (the committed list's one run): the default run starting 18:19 → no row, `run_unobserved` 3; starting 18:14 → seven arrivals. *Pins:* Method 3. *Catches:* dropping every trip of that bus.
 - [ ] `test_extrapolate_ends` (hand-built):
   - the default run → `S0` 09:58:38.2, `S1` 09:59:32.7, `S2` 10:01:00, `S3` 10:04:30, `S4` 10:07:05, `S5` 10:09:35, `S6` 10:12:05; `bracket_gap_s` 300 on `S2` to `S5`, NaN on the other three. *Pins:* Method 5, `PACE_SPAN_FT`. *Catches:* the pace of the nearest pair (5,000 ft away, too near); one pace for both ends.
   - fixes at 10:00 and 10:05 at 1,500 and 4,500 ft → `S0` 09:57:52.2, `S1` 09:59:17.4, `S2` 10:01:40, `S3` 10:07:07.8, no `S4` to `S6` (`over_max_extrapolation` 3). *Pins:* Method 5, `DEFAULT_PACE_MPH`, `MAX_EXTRAPOLATION_S`.
@@ -142,7 +142,7 @@ day, `lat` 41.8 + `pdist` / 364,000, `lon` -87.6 (so the ground distance agrees 
 - [ ] `test_view_qa` (the two new fixtures; also the `/qa` case):
   - rows in and out → `read` 11,335, 11,335; `clean` 11,335, 10,705; `pairs` 9,861, 9,629; `impute` 50,477, 50,477; `extrapolate` 6,946, 4,027; `unreported` 54,504, 54,023. *Pins:* Method 1 to 6.
   - reasons over 0 → `other_service_day` 619, `duplicate_fix` 11; `gap_over_max` 206, `backward_pdist` 19, `geometry_unsupported` 7; `already_arrived` 8, `over_max_extrapolation` 2,911; `unreported_section` 481; at every stage they sum to rows in minus rows out. *Pins:* Method 1 to 6.
-  - hand-built: a day file of three route `9` rows, `routes=["8"]` → `read` 3 in, 0 out, `other_route` 3; every later stage 0 in, 0 out, each of its reasons at 0; an empty view with the Outputs columns. *Pins:* the QA grain in Outputs. *Catches:* leaving out a stage nothing reached.
+  - hand-built: a day file of three route `9` rows, `routes=["8"]` → `read` 3 in, 0 out, `other_route` 3; every later stage one row, 0 in, 0 out, `reason` missing, `count` 0; an empty view and an empty sections frame with the Outputs columns. *Pins:* the QA grain in Outputs. *Catches:* leaving out a stage nothing reached; an untyped empty frame in `fix_pairs`.
 
 ## Out of scope
 
@@ -155,5 +155,5 @@ day, `lat` 41.8 + `pdist` / 364,000, `lon` -87.6 (so the ground distance agrees 
 
 ## Open questions
 
-None. Settled by the owner, 2026-12-28, and logged as ADR-025: the four rules (whole service days, ends extrapolated for up to 300 s, NaN as the label, unreported sections at 1,500 ft and 40 runs), and gaps over 660 s
+None. Settled by the owner, 2026-12-28, and logged as ADR-025: the four rules (whole service days with each evening's 23:59 poll, ends extrapolated for up to 300 s, NaN as the label, unreported sections at 1,500 ft and 40 runs), and gaps over 660 s
 inside a trip stay empty.
