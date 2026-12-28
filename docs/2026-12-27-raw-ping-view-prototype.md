@@ -59,11 +59,24 @@ The parquets hold 3.24% more daytime arrivals (22,868 of 706,689 without one of 
 | Inside a trip, other | 0.34 |
 | Outside the trip, within 5 min of a ping of it | 0.17 |
 
+The same arrivals against their own trip's pings (added 2026-12-28; trips matched by `tatripid`):
+
+| Where in the trip | % of the parquet's arrivals | Minutes from that ping, quartiles |
+|---|---|---|
+| Before its first ping | 1.07 | 9, 15, 27 |
+| After its last ping | 1.10 | 9, 19, 40 |
+| Between two pings over 660 s apart | 0.66 | |
+| Between pings, other | 0.27 | |
+| No ping of the trip found | 0.13 | |
+
+683 of 9,763 trips miss 10 or more arrivals and hold 86% of the total. The other way round, 562 of our 682,712 arrivals have none in the parquets.
+
 ## Facts confirmed
 
 - **300 s is the length at which an extrapolated arrival is about as likely wrong as right.** The run's own pace over its nearest mile is used, 8 mph when it has none.
 - **The remaining gap to the parquets does not come from the 5-minute spacing.** Mid-route, thinned pings give the 30 s wait to within 0.02 min. The gap is arrivals the
-  parquets hold where the bus sent no ping. Whether those buses ran is not established: neither feed shows a silent bus.
+  parquets hold where the bus sent no ping. Nearly all of them belong to trips that do have pings, on part of the route (added 2026-12-28), so the bus was out. Whether it served the silent part is not
+  established: it may have started late, turned back early, or kept going unreported.
 - **The first stop has no truth here.** Buses often start pinging past it, so the 30 s data miss trips there too (route 65 eastbound: a 32 min mean wait).
 - **A ping-free stretch of 1,500 ft or more crossed by 40 or more runs in a day marks an unreported section.** It finds route 8 on 12 of the 13 days of 2025-08-04 to
   08-16 and on all 16 of 2025-11-07 to 11-22, and route 66 west on 12 days of 2025-10-31 to 11-22. Outside those periods it finds 55 pattern-days, among them route 66 west from 2025-01-17
