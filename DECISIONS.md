@@ -9,6 +9,34 @@ Statuses:
 - **Deprecated** — no longer in effect, not replaced
 
 ---
+## ADR-026: Raw-ping waits are judged against 30-second pings, not the parquets, and stops resting on extrapolation are published with a flag
+Date: 2026-12-28
+Status: Accepted (amends ADR-023 points 3 and 6; does not supersede it)
+
+### Context
+
+ADR-023 point 6 aims for a median gap of 0.1 min between our stop waits and the parquets' (check 6) once trip ends are filled, and asks that a larger residual be
+traced before route waits are published. The prototype fills the ends and reads 0.17 to 0.34 min (`docs/2026-12-27-raw-ping-view-prototype.md`). The residual is traced:
+for 3.24% of the parquets' daytime arrivals we have none, two thirds of them before a trip's first ping or after its last, typically 15 to 20 min from it, and most of the
+rest inside gaps over 660 s, which ADR-025 leaves empty. They are Mansueto's extrapolations, so they cannot show which waits are right. Archive days thinned from one ping per
+30 s to one per 5 minutes can: there the median error is within 0.1 min in each of the five groups of stops, 0.02 mid-route. ADR-025 left the choice open. The
+owner made both choices below on 2026-12-28.
+
+### Decision
+
+1. **The bar for publishing route waits is the thinned-archive check**: the median error against 30 s pings is within 0.1 min for each of the five groups of stops of the main
+   patterns, run on the shipped functions. Check 6 is still computed and reported, with the split of the arrivals we lack, and blocks nothing. Checks 1 to 5 stay as they are.
+2. **Waits at extrapolation-dependent stops** (over 5% of arrivals extrapolated, ADR-025 point 3) **are published with a flag**, not left out: any table or figure that shows one says so.
+
+### Consequences
+
+Route waits can be published once the rebuild passes checks 1 to 5 and the thinned-archive check. Neither check can say whether a bus served a stretch where it sent no
+ping: if it did, our waits there are too long; if not, the parquets' are too short. The reported gap keeps that visible. The first stop of a line has no 30 s truth either.
+Readers get numbers at the ends of the lines (70 of 498 stops flagged in the prototype) and must be shown the flag. Fallback: if evidence on the silent stretches appears
+(for example an operator's record of trips run), the bar is reopened in a new ADR.
+
+---
+
 ## ADR-025: The raw-ping view keeps trips whole by service day, extrapolates trip ends for up to 300 s, and drops unreported sections
 Date: 2026-12-28
 Status: Accepted (amends ADR-009 point 2, ADR-015 point 1 and ADR-023 points 3 and 4; does not supersede any)
