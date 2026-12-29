@@ -4,7 +4,8 @@
 Each day file holds raw Bus Tracker positions polled every ~300 s, Chicago calendar day 00:00 to 23:55,
 with ``tmstmp`` as ``YYYYMMDD HH:MM`` wall time and ``pdist`` in feet. The bucket publishes no manifest,
 so ``fetch_day`` records the HEAD (bytes, Last-Modified) next to the download and refuses a later
-download whose HEAD differs. Positions run through the archive's pair and imputation stages
+download whose HEAD differs. ``fetch_day_routes`` keeps only some routes' lines of a day file, verbatim and gzipped, with the
+same guard plus the route list (specs/raw-ping-rebuild.md Method 2); the raw-ping build reads those cuts. Positions run through the archive's pair and imputation stages
 (``cta.archive.fix_pairs`` with ``MAX_RAW_BRACKET_GAP_S``, ``cta.archive.impute_arrivals``); never through
 Mansueto's own imputation. ``cta.views.run_level_from_mansueto_raw`` assembles the ADR-003 view.
 

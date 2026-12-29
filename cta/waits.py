@@ -4,7 +4,7 @@ The wait is the **rider's wait**: a rider turns up at a uniformly random moment 
 route and direction at that stop, so a long gap weighs by its length. Three steps, each with a QA table
 (``WAIT_QA_COLUMNS``: per route, stage, reason; ``cta.qa.qa_rows``):
 
-- ``headways(view, pattern_stops)`` takes run-level rows (``WAIT_INPUT_COLUMNS``, as ``cta.views.read_run_level``
+- ``headways(view, pattern_stops, dated_stops=)`` takes run-level rows (``WAIT_INPUT_COLUMNS``, as ``cta.views.read_run_level``
   returns them: one source per route and date, stop windows applied), drops arrivals that cannot be a rider's next
   bus or come from a run list known to be incomplete (stage ``wait_arrivals``), and pairs each kept arrival with the
   next one at its stop key (``cta.views.STOP_KEY``), across service dates, dropping pairs that are not a headway

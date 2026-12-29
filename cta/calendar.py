@@ -23,6 +23,8 @@ below (the archive's upper edge and whole-day gaps from a passed ``index``); ``c
 adds ``coverage_gap`` to rows outside it and ``coverage_days`` builds a (service date, source) spine with a
 QA table, so a chart can tell "no buses" from "no data". ``_coverage_reason`` alone decides coverage.
 ``primary_source`` picks, per service date, the first of ``SOURCE_PRIORITY`` whose declared coverage holds it.
+The raw CSVs are declared from 2024-07-08, the first day of the dated stop tables, to 2026-10-27, less 21 missing days, so
+``primary_source`` answers the raw pings from 2024-07-08 to 2026-07-27 and the parquets only before (ADR-023, specs/raw-ping-rebuild.md).
 
 Freshness: ``source_freshness`` reads the download metadata that ``cta.mansueto.fetch_parquet`` and
 ``cta.mansueto_raw.fetch_day`` write (JSON only: no network, no parquet, no write) and says whether a frozen
