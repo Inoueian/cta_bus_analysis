@@ -3,21 +3,18 @@ call of the existing views, and the QA tables add up. No network; everything is 
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from cta import bustracker, calendar, mansueto, views
+from cta import bustracker, calendar, gtfs, mansueto, views
 from scripts import route_run_level as rrl
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 GETPATTERNS_DIR = FIXTURES / "getpatterns"
 LAST30D = FIXTURES / "mansueto_6410_last30d.parquet"
 PID = "6410"
-RAW_DAY = "2026-10-22"
-RAW_PIDS = [str(r["pid"]) for r in json.loads((rrl.REPO_ROOT / "notebooks" / "michigan_ave_kept_pids.json").read_text())["pids"]]
 SORT = ["service_date", "pattern_id", "run_id", "stop_sequence_index"]
 
 
@@ -107,22 +104,66 @@ def test_detour_stop_arrivals(tmp_path: Path):
     }]
 
 
-def test_raw_day_equals_one_call_and_missing_day(tmp_path: Path):
-    stops = bustracker.pattern_stops_table(RAW_PIDS, GETPATTERNS_DIR)
-    want, want_qa = views.run_level_from_mansueto_raw_with_qa([RAW_DAY], RAW_PIDS, csv_dir=FIXTURES, pattern_stops=stops)
-    lengths_mi = rrl.pattern_lengths_mi(RAW_PIDS, GETPATTERNS_DIR)
-    qa, lengths = rrl.build_mansueto_raw(
-        [RAW_DAY, "2026-10-17"], RAW_PIDS, csv_dir=FIXTURES, pattern_stops=stops, out_dir=tmp_path, lengths_mi=lengths_mi
-    )
-    got = read_view(tmp_path, "mansueto_raw")
-    pd.testing.assert_frame_equal(got, want.sort_values(SORT).reset_index(drop=True), check_dtype=False)
+RAW_HEADER = [
+    "vid", "tmstmp", "lat", "lon", "hdg", "pid", "rt", "des", "pdist", "dly", "tatripid", "origtatripno", "tablockid", "zone",
+    "scrape_file", "data_time", "data_hour", "data_date",
+]
 
-    ingested = qa[qa["day"] == RAW_DAY].reset_index(drop=True)
-    pd.testing.assert_frame_equal(ingested, want_qa.reset_index(drop=True), check_dtype=False)
+
+def _hand_stop_table(valid=("2026-07-01", "2026-07-31")) -> pd.DataFrame:
+    """Dated stop table of pid 9368, route 8 Southbound, stops S0 to S6 (as tests/test_raw_service_day.py ``stop_table``)."""
+    rows = [{"route": "8", "pid": "9368", "rtdir": "Southbound", "valid_from": valid[0], "valid_to": valid[1], "stpid": f"S{i}",
+             "stpnm": f"S{i}", "sha1": "x", "seq": i + 1, "stop_rank": i, "lat": 41.8 + d / 364_000, "lon": -87.6, "pdist_ft": float(d)}
+            for i, d in enumerate([0, 1000, 2500, 6000, 9000, 12000, 15000])]
+    t = pd.DataFrame(rows, columns=gtfs.PATTERN_STOP_TABLE_COLUMNS)
+    for c in ("seq", "stop_rank"):
+        t[c] = t[c].astype("int64")
+    for c in ("lat", "lon", "pdist_ft"):
+        t[c] = t[c].astype("float64")
+    for c in t.columns:
+        if t[c].dtype == object:
+            t[c] = t[c].astype("str")
+    return t
+
+
+def test_build_raw_service_days(tmp_path: Path):
+    # Pins: specs/raw-ping-rebuild.md Method 3.
+    days = ["2025-11-14", "2026-10-17"]
+    want, want_qa, want_sec = views.run_level_from_raw_service_days(["2025-11-14"], list(rrl.RAW_ROUTES), csv_dir=FIXTURES)
+    out = tmp_path / "out"
+    qa, sections = rrl.build_mansueto_raw(days, list(rrl.RAW_ROUTES), csv_dir=FIXTURES, out_dir=out)
+    assert sorted(p.name for p in (out / "source=mansueto_raw").iterdir()) == ["2025-11-14.parquet"]
+    got = pd.read_parquet(out / "source=mansueto_raw" / "2025-11-14.parquet")
+    pd.testing.assert_frame_equal(got, want, check_dtype=False)
+    assert list(qa.columns) == views.MANSUETO_RAW_QA_COLUMNS
+    pd.testing.assert_frame_equal(qa[qa["day"] == "2025-11-14"].reset_index(drop=True), want_qa, check_dtype=False)
     missing = qa[qa["day"] == "2026-10-17"]
     assert missing[["stage", "reason"]].values.tolist() == [[calendar.COVERAGE_STAGE, calendar.REASON_MISSING_DAY_FILE]]
+    assert len(sections) == 9
+    pd.testing.assert_frame_equal(sections, want_sec, check_dtype=False)
+    assert rrl.RAW_ROUTES == ("8", "65", "66")
 
-    assert list(lengths.columns) == rrl.LENGTH_COLUMNS
-    assert set(lengths["pid"]) <= set(RAW_PIDS) and (lengths["day"] == RAW_DAY).all()
-    assert (lengths["diff_mi"] == (lengths["max_pdist_mi"] - lengths["pattern_mi"]).round(3)).all()
-    assert (lengths["over_pattern_length"] == (lengths["diff_mi"] > rrl.MAX_PATTERN_LENGTH_DIFF_MI)).all()
+    # Pins: specs/raw-ping-rebuild.md Method 3. Catches: a day cut short at midnight without a trace.
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    (alone / "mansueto_raw_2025-11-14_routes8_65_66.csv.gz").write_bytes((FIXTURES / "mansueto_raw_2025-11-14_routes8_65_66.csv.gz").read_bytes())
+    out2 = tmp_path / "out2"
+    with pytest.raises(FileNotFoundError, match="2025-11-15"):
+        rrl.build_mansueto_raw(["2025-11-14"], list(rrl.RAW_ROUTES), csv_dir=alone, out_dir=out2)
+    assert not list(out2.rglob("*.parquet"))
+
+    # Pins: specs/raw-ping-rebuild.md Method 3. Catches: refusing the last day before a declared hole.
+    hole = tmp_path / "hole"
+    hole.mkdir()
+    fixes = [("20260727 10:00", 1500), ("20260727 10:05", 6500)]
+    lines = [",".join(RAW_HEADER)]
+    for stamp, d in fixes:
+        row = {"vid": "100", "tmstmp": stamp, "lat": 41.8 + d / 364_000, "lon": -87.6, "pid": "9368", "rt": "8", "pdist": d,
+               "origtatripno": "1", "data_date": "2026-07-27"}
+        lines.append(",".join(str(row.get(c, "")) for c in RAW_HEADER))
+    (hole / "2026-07-27.csv").write_text("\n".join(lines) + "\n")
+    out3 = tmp_path / "out3"
+    qa3, _ = rrl.build_mansueto_raw(["2026-07-27"], list(rrl.RAW_ROUTES), csv_dir=hole, out_dir=out3, stop_table=_hand_stop_table())
+    assert (out3 / "source=mansueto_raw" / "2026-07-27.parquet").is_file()
+    assert len(pd.read_parquet(out3 / "source=mansueto_raw" / "2026-07-27.parquet")) > 0
+    assert calendar.COVERAGE_STAGE not in set(qa3["stage"])

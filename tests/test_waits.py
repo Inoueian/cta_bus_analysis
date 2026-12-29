@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from cta import bustracker, mansueto, qa_baseline, views, waits
+from cta import bustracker, gtfs, mansueto, qa_baseline, views, waits
 from cta import calendar as cal
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -253,6 +253,63 @@ def test_wait_inputs():
     _assert_headways_schema(h65)
     assert _stage(qa65, waits.STAGE_ARRIVALS, "65") == (3, 0, {waits.REASON_RUN_LIST_INCOMPLETE: 3})
     _assert_additive(qa65)
+
+
+# --- specs/raw-ping-rebuild.md Methods 4 and 5 --------------------------------------------------------
+
+
+RAW = "mansueto_raw"
+
+
+def _dated(periods: dict) -> pd.DataFrame:
+    """Dated stop table (``cta.gtfs.PATTERN_STOP_TABLE_COLUMNS``): ``{pid: [(valid_from, valid_to, n_stops), ...]}``."""
+    rows = []
+    for pid, spans in periods.items():
+        for lo, hi, n in spans:
+            rows += [{"route": "8", "pid": pid, "rtdir": "Northbound", "valid_from": lo, "valid_to": hi, "stpid": f"S{r}",
+                      "stpnm": f"Stop {r}", "sha1": "x", "seq": r + 1, "stop_rank": r, "lat": 41.9, "lon": -87.6,
+                      "pdist_ft": 1000.0 * r} for r in range(n)]
+    t = pd.DataFrame(rows, columns=gtfs.PATTERN_STOP_TABLE_COLUMNS)
+    for c in ("seq", "stop_rank"):
+        t[c] = t[c].astype("int64")
+    for c in t.columns:
+        if t[c].dtype == object:
+            t[c] = t[c].astype("str")
+    return t
+
+
+def test_headways_retired_pid_cut_by_source():
+    # Pins: specs/raw-ping-rebuild.md Method 4. Catches: removing the cut for both.
+    h, qa = _headways(_rows(["07:00", "07:10"], route="65", source=RAW))
+    assert _stage(qa, waits.STAGE_ARRIVALS, "65") == (2, 2, {}) and len(h) == 1
+    _assert_additive(qa)
+    h, qa = _headways(_rows(["07:00", "07:10"], route="65", source="mansueto"))
+    assert _stage(qa, waits.STAGE_ARRIVALS, "65") == (2, 0, {waits.REASON_RUN_LIST_INCOMPLETE: 2}) and len(h) == 0
+    _assert_additive(qa)
+
+
+def test_headways_dated_last_stop():
+    dated = _dated({"P1": [("2025-11-01", "2025-11-22", 5), ("2025-11-23", "2025-12-31", 3)]})
+
+    # Pins: specs/raw-ping-rebuild.md Method 5. Catches: one last stop per pid.
+    h, qa = _headways(_rows(["07:00", "07:10"], day="2025-11-22", stop_id="S2", rank=2, source=RAW), dated_stops=dated)
+    assert _stage(qa, waits.STAGE_ARRIVALS) == (2, 2, {}) and len(h) == 1
+    h, qa = _headways(_rows(["07:00", "07:10"], day="2025-11-23", stop_id="S2", rank=2, source=RAW), dated_stops=dated)
+    assert _stage(qa, waits.STAGE_ARRIVALS) == (2, 0, {waits.REASON_LAST_STOP_ARRIVAL: 2})
+    _assert_additive(qa)
+
+    # Pins: specs/raw-ping-rebuild.md Method 5. Catches: dating the parquets' ranks, which come from getpatterns.
+    h, qa = _headways(_rows(["07:00", "07:10"], day="2025-11-23", stop_id="S2", rank=2, source="mansueto"), dated_stops=dated)
+    assert _stage(qa, waits.STAGE_ARRIVALS) == (2, 2, {}) and len(h) == 1
+
+    # Pins: specs/raw-ping-rebuild.md Method 5: only the rows left to pattern_stops need their pid there.
+    only_dated = _dated({"P9": [("2025-11-01", "2025-12-31", 5)]})
+    h, qa = _headways(_rows(["07:00", "07:10"], day="2025-11-22", pattern_id="P9", source=RAW), dated_stops=only_dated)
+    assert _stage(qa, waits.STAGE_ARRIVALS) == (2, 2, {}) and len(h) == 1
+    with pytest.raises(ValueError, match=r"P9.*2026-01-05"):
+        _headways(_rows(["07:00", "07:10"], day="2026-01-05", pattern_id="P9", source=RAW), dated_stops=only_dated)
+    with pytest.raises(ValueError):  # without dated_stops, P9 is unknown to pattern_stops
+        _headways(_rows(["07:00", "07:10"], day="2025-11-22", pattern_id="P9", source=RAW))
 
 
 # --- test_arrival_exclusions -------------------------------------------------------------------------
@@ -648,8 +705,8 @@ def _build(day: str, validity: pd.DataFrame | None):
 
 @pytest.mark.skipif(not FIXTURE_2025_12_02.is_file(), reason="routes 8/65/66 fixture missing; see specs/mansueto-stop-validity.md")
 def test_waits_fixture_2025_12_02():
-    built, _, stops = _build(DAY, None)
-    view, _ = views.one_source_per_day(built)
+    # specs/raw-ping-rebuild.md Method 8: the built view has one source, no longer the primary one in 2025
+    view, _, stops = _build(DAY, None)
     h, qa = waits.headways(view, stops)
     _assert_headways_schema(h)
 

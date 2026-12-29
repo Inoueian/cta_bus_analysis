@@ -107,13 +107,14 @@ def _routes_8_65_66_pids() -> list[str]:
 @functools.lru_cache(maxsize=None)
 def waits_headways(day: str) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Headways and their QA on the routes 8, 65, 66 fixture of ``day``: its Mansueto view (committed stop windows)
-    through ``views.one_source_per_day`` and ``waits.headways`` with default keywords. Cached per day: callers do not
-    modify what it returns."""
+    through ``waits.headways`` with default keywords. Cached per day: callers do not modify what it returns.
+
+    The view has one source, so it does not pass through ``views.one_source_per_day``: from 2024-07-08 the parquets are
+    no longer the primary source (specs/raw-ping-rebuild.md Method 8)."""
     pids = _routes_8_65_66_pids()
     stops = bustracker.pattern_stops_table(pids, GETPATTERNS_DIR)
     end = str(pd.Timestamp(day).date() + pd.Timedelta(days=1))
     view, _ = views.run_level_from_mansueto_with_qa(pids, parquet_dir=FIXTURES, pattern_stops=stops, start=day, end=end)
-    view, _ = views.one_source_per_day(view)
     return waits.headways(view, stops)
 
 

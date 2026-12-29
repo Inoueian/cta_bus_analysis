@@ -4,7 +4,7 @@ The wait is the **rider's wait**: a rider turns up at a uniformly random moment 
 route and direction at that stop, so a long gap weighs by its length. Three steps, each with a QA table
 (``WAIT_QA_COLUMNS``: per route, stage, reason; ``cta.qa.qa_rows``):
 
-- ``headways(view, pattern_stops)`` takes run-level rows (``WAIT_INPUT_COLUMNS``, as ``cta.views.read_run_level``
+- ``headways(view, pattern_stops, dated_stops=)`` takes run-level rows (``WAIT_INPUT_COLUMNS``, as ``cta.views.read_run_level``
   returns them: one source per route and date, stop windows applied), drops arrivals that cannot be a rider's next
   bus or come from a run list known to be incomplete (stage ``wait_arrivals``), and pairs each kept arrival with the
   next one at its stop key (``cta.views.STOP_KEY``), across service dates, dropping pairs that are not a headway
@@ -34,7 +34,7 @@ from scipy import stats
 from cta import calendar
 from cta.archive import REASON_SPANS_KNOWN_GAP
 from cta.qa import QA_COLUMNS, qa_rows
-from cta.views import SOURCE_ARCHIVE, STOP_KEY
+from cta.views import SOURCE_ARCHIVE, SOURCE_MANSUETO, SOURCE_MANSUETO_RAW, STOP_KEY
 
 TZ = "America/Chicago"
 
@@ -55,7 +55,7 @@ STAGE_CELLS = "wait_cells"
 STAGE_POOL = "wait_pool"
 STAGE_POOL_MEMBERS = "wait_pool_members"
 
-REASON_RUN_LIST_INCOMPLETE = "run_list_incomplete"  # service_date before cta.calendar.RETIRED_PID_FREE_FROM[route]: runs under retired pids are missing
+REASON_RUN_LIST_INCOMPLETE = "run_list_incomplete"  # a mansueto row with service_date before cta.calendar.RETIRED_PID_FREE_FROM[route]: the parquets lack runs under retired pids
 REASON_ARCHIVE_HELD_BACK = "archive_held_back"  # an archive row while ARCHIVE_HELD_BACK holds
 REASON_LAST_STOP_ARRIVAL = "last_stop_arrival"  # at its pattern's largest stop_rank: a terminating bus takes no rider onward (owner, 2026-12-05)
 ARRIVAL_REASONS = (REASON_RUN_LIST_INCOMPLETE, REASON_ARCHIVE_HELD_BACK, REASON_LAST_STOP_ARRIVAL)  # first that applies
@@ -156,43 +156,78 @@ def _last_ranks(pattern_stops: pd.DataFrame) -> pd.Series:
     return pattern_stops.assign(pid=pattern_stops["pid"].astype(str)).groupby("pid")["stop_rank"].max().astype("int64")
 
 
-def headways(view: pd.DataFrame, pattern_stops: pd.DataFrame, *, index: dict | None = None,
-             hold_archive: bool = ARCHIVE_HELD_BACK) -> tuple[pd.DataFrame, pd.DataFrame]:
+def _dated_last_ranks(dated_stops: pd.DataFrame, pid: pd.Series, service_date: pd.Series) -> np.ndarray:
+    """Largest ``stop_rank`` in force on each row's service date for its pid, from a dated stop table
+    (``cta.gtfs.PATTERN_STOP_TABLE_COLUMNS``; ADR-024). Raises ``ValueError`` naming the pid and day of a row with no
+    period of its pid in force that day."""
+    periods = (
+        dated_stops.assign(pid=dated_stops["pid"].astype(str))
+        .groupby(["pid", "valid_from", "valid_to"], sort=False)["stop_rank"].max().reset_index()
+    )
+    keys = pd.DataFrame({"pid": pid.astype(str).to_numpy(), "day": service_date.astype(str).to_numpy()})
+    lookup: dict[tuple[str, str], int] = {}
+    by_pid = {p: g for p, g in periods.groupby("pid", sort=False)}
+    for p, day in keys.drop_duplicates().itertuples(index=False):
+        g = by_pid[p]
+        hit = g[(g["valid_from"].astype(str) <= day) & (g["valid_to"].astype(str) >= day)]
+        if hit.empty:
+            raise ValueError(f"headways: no pattern in force for pid {p} on {day} in dated_stops")
+        lookup[(p, day)] = int(hit["stop_rank"].max())
+    return np.array([lookup[k] for k in zip(keys["pid"], keys["day"])], dtype="float64")
+
+
+def headways(view: pd.DataFrame, pattern_stops: pd.DataFrame, *, dated_stops: pd.DataFrame | None = None,
+             index: dict | None = None, hold_archive: bool = ARCHIVE_HELD_BACK) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Headways per stop key from run-level rows, and the QA table of stages ``wait_arrivals`` and ``headways``.
 
     ``view`` holds at least ``WAIT_INPUT_COLUMNS`` (other columns are ignored); ``pattern_stops`` is
-    ``cta.bustracker.pattern_stops_table`` of every ``pattern_id`` in it. ``index`` is the archive index whose
-    ``known_gaps`` windows (``cta.calendar.known_gaps``) a headway with an archive arrival may not overlap.
+    ``cta.bustracker.pattern_stops_table`` of every ``pattern_id`` it is asked about (below). ``dated_stops`` is a
+    dated stop table (``cta.gtfs.load_pattern_stops()``, ADR-024): a ``mansueto_raw`` row whose pid is in it takes its
+    last stop from the period in force on its ``service_date``, and every other row from ``pattern_stops``
+    (specs/raw-ping-rebuild.md Method 5). ``index`` is the archive index whose ``known_gaps`` windows
+    (``cta.calendar.known_gaps``) a headway with an archive arrival may not overlap.
 
-    Method 3: a row leaves, for the first reason that applies, as ``run_list_incomplete`` (``service_date`` before
-    ``cta.calendar.RETIRED_PID_FREE_FROM[route]``), ``archive_held_back`` (an archive row while ``hold_archive``) or
-    ``last_stop_arrival`` (at its pattern's largest ``stop_rank``). Method 4: per stop key, kept arrivals sorted by
+    Method 3: a row leaves, for the first reason that applies, as ``run_list_incomplete`` (a ``mansueto`` row whose
+    ``service_date`` is before ``cta.calendar.RETIRED_PID_FREE_FROM[route]``: the dated tables hold every retired pid, so a
+    raw date is complete; specs/raw-ping-rebuild.md Method 4), ``archive_held_back`` (an archive row while
+    ``hold_archive``) or ``last_stop_arrival`` (at its pattern's largest ``stop_rank``, dated as above). Method 4: per stop key, kept arrivals sorted by
     ``arrival_time`` across service dates pair with the next; a pair leaves as ``spans_known_gap`` (an archive arrival
     and a window with a < its end and b > its start), ``source_change`` or ``service_break`` (over ``MAX_HEADWAY_S``).
     A pair at equal times is a 0 s headway. The ``headways`` stage's rows in are kept arrivals minus stop keys.
 
     Returns ``HEADWAY_COLUMNS`` (ids and source str, times ``datetime64[ns, UTC]``, ``headway_s`` float64) sorted by
     STOP_KEY and ``arrival_time``, and the QA table (``WAIT_QA_COLUMNS``): per stage, one row per route of ``view``.
-    Raises ``ValueError`` on a ``pattern_id`` absent from ``pattern_stops`` or a null key, date, time or source.
+    Raises ``ValueError`` on a ``pattern_id`` of a row left to ``pattern_stops`` and absent from it, on a dated row with
+    no period in force on its day (naming pid and day), or on a null key, date, time or source.
     """
     _check_columns(view, WAIT_INPUT_COLUMNS, STOP_KEY + ["service_date", "arrival_time", "source"], "headways")
     if len(view) == 0:
         return _empty_headways(), _empty_qa()
     last_rank = _last_ranks(pattern_stops)
-    pid = view["pattern_id"].astype(object).where(view["pattern_id"].notna(), None)
-    unknown = sorted({str(p) for p in pid if p is None or str(p) not in last_rank.index})
+    pid = view["pattern_id"].astype(object).where(view["pattern_id"].notna(), None).reset_index(drop=True)
+    source = _strings(view["source"].to_numpy())
+    service_date = _strings(view["service_date"].to_numpy()).str[:10]
+    dated = np.zeros(len(view), dtype=bool)
+    if dated_stops is not None and len(dated_stops):
+        dated = ((source == SOURCE_MANSUETO_RAW) & pid.astype(str).isin(set(dated_stops["pid"].astype(str)))).to_numpy()
+    unknown = sorted({str(p) for p, d in zip(pid, dated) if not d and (p is None or str(p) not in last_rank.index)})
     if unknown:
         raise ValueError(f"headways: pattern ids not in pattern_stops: {unknown[:10]}")
 
     v = pd.DataFrame({c: _strings(view[c].to_numpy()) for c in STOP_KEY + ["source"]})
-    v["service_date"] = _strings(view["service_date"].to_numpy()).str[:10]
+    v["service_date"] = service_date
     v["t"] = _ns(view["arrival_time"].reset_index(drop=True))
     rank = pd.to_numeric(view["stop_sequence_index"], errors="coerce").to_numpy(dtype="float64")
-    at_last = rank == pid.astype(str).map(last_rank).to_numpy(dtype="float64")
+    last = np.full(len(view), np.nan)
+    if (~dated).any():
+        last[~dated] = pid[~dated].astype(str).map(last_rank).to_numpy(dtype="float64")
+    if dated.any():
+        last[dated] = _dated_last_ranks(dated_stops, pid[dated], service_date[dated])
+    at_last = rank == last
 
     # Method 3: arrivals, first reason that applies
     cut = v["route"].map(calendar.RETIRED_PID_FREE_FROM)
-    run_list = (cut.notna() & (v["service_date"] < cut.fillna(""))).to_numpy()
+    run_list = (cut.notna() & (v["service_date"] < cut.fillna("")) & (v["source"] == SOURCE_MANSUETO)).to_numpy()
     held = (v["source"] == SOURCE_ARCHIVE).to_numpy() & bool(hold_archive)
     reason = np.select([run_list, held, at_last], list(ARRIVAL_REASONS), default="")
     routes = sorted(v["route"].unique())

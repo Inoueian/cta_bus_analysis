@@ -1,6 +1,6 @@
 # Spec: Phase 1 history from raw pings: build, coverage and waits
 
-Status: ready
+Status: done (branch claude/project-thread-w0n1kr, 2026-12-29; `docs/2026-12-29-raw-ping-view-qa.md`)
 Owner: Satoru  ·  Date: 2026-12-27  ·  TODO item: Phase 1, Next — "Rebuild the Phase 1 view from raw pings"
 Tags: `kind:spec source:mansueto stage:fetch stage:view topic:metrics`
 
