@@ -231,8 +231,8 @@ served). In 2025 the raw-ping view also holds the closed blocks' own stops (6.7%
   is one window: the August and September one shows route 65's days alike. Nothing is changed here.
 - **ADR-022** (Proposed) quotes routes 8 and 66's coverage as about 93% and 87% to 90% at 3 or 4 days, 95% to 96% and 91% to 92%
   at 8. On the raw-ping view they are about 92% and 85% to 89%, and 95% to 96% and 91% to 92%; route 65 can now be quoted from the
-  same measurement (about 90% and 87%). Its decision (ADR-018's fallback not triggered) still holds; its quoted figures are the
-  owner's to update.
+  same measurement (about 90% and 87%). Its decision (ADR-018's fallback not triggered) still holds. The owner had its quoted
+  figures revised to these on 2026-12-29.
 - **ADR-026 point 2**: route 65 eastbound's reference stop for every first-results table is flagged. Whether a flagged stop stays a
   reference stop is not decided anywhere.
 - No other ADR rests on these numbers as quoted.
