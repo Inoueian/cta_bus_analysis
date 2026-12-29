@@ -67,7 +67,7 @@ def test_primary_source_dates():
     )
     got = cal.primary_source(dates)
     assert got.dtype == object and list(got.index) == list("abcdefgh")
-    assert got.tolist() == [MANSUETO, None, None, RAW, RAW, ARCHIVE, ARCHIVE, ARCHIVE]  # 09-30: raw file missing, archive wins
+    assert got.tolist() == [RAW, None, None, RAW, RAW, ARCHIVE, ARCHIVE, ARCHIVE]  # 09-30: raw file missing, archive wins
     assert got["b"] is None and got["c"] is None  # None itself, not NaN (pandas 3 str columns turn None into NaN)
 
     index = _hand_index()
@@ -77,7 +77,14 @@ def test_primary_source_dates():
     assert with_index[1] is None and with_index[2] is None
     # a plain list, a null date, a datetime.date and a Timestamp are read the same way
     mixed = cal.primary_source(["2026-10-01", None, dt.date(2026, 9, 27), pd.Timestamp("2026-07-27")])
-    assert mixed.tolist() == [ARCHIVE, None, RAW, MANSUETO] and mixed[1] is None
+    assert mixed.tolist() == [ARCHIVE, None, RAW, RAW] and mixed[1] is None
+
+
+def test_primary_source_raw_history():
+    # Pins: specs/raw-ping-rebuild.md Method 1. Catches: moving the parquets' own edge.
+    got = cal.primary_source(["2024-07-07", "2024-07-08", "2025-12-02", "2026-07-27", "2026-07-28"])
+    assert got.tolist() == [MANSUETO, RAW, RAW, RAW, None]
+    assert got.iloc[4] is None
 
 
 # --- cta.views.one_source_per_day ------------------------------------------------------------------------------------
@@ -89,7 +96,7 @@ def test_one_source_per_day_hand_built_qa():
         _rows(RAW, "2026-10-01", route="r1", n=3),  # not_primary_source: the archive is primary and has r1
         _rows(RAW, "2026-10-01", route="r2", n=2),  # primary_source_absent: the archive has no r2 rows that day
         _rows(RAW, "2026-09-20", route="r1", n=2),  # kept: the raw CSVs are primary before 2026-09-28
-        _rows(MANSUETO, "2026-07-20", route="r1", n=3),  # kept, bracket_gap_s stays NaN
+        _rows(MANSUETO, "2024-07-01", route="r1", n=3),  # kept, bracket_gap_s stays NaN
         _rows(MANSUETO, "2026-07-28", route="r1", n=4),  # no_declared_source: nothing covers 2026-07-28
     )
     before = view.copy()
@@ -102,7 +109,7 @@ def test_one_source_per_day_hand_built_qa():
     assert kept.index.tolist() == [0, 1, 7, 8, 9, 10, 11]  # order and index labels kept
     assert kept.groupby(["route", "service_date"])["source"].nunique().max() == 1
     assert sorted(set(zip(kept["service_date"], kept["source"]))) == [
-        ("2026-07-20", MANSUETO), ("2026-09-20", RAW), ("2026-10-01", ARCHIVE)
+        ("2024-07-01", MANSUETO), ("2026-09-20", RAW), ("2026-10-01", ARCHIVE)
     ]
     gaps = kept.loc[kept["source"] == MANSUETO, "bracket_gap_s"]
     assert gaps.isna().all() and kept["bracket_gap_s"].dtype == "float64"
@@ -146,8 +153,8 @@ def _write_layout(root: Path) -> list[Path]:
     """
     plan = {
         "source=mansueto/pid=6414/year=2026.parquet": _frame(
-            _rows(MANSUETO, "2026-07-20", route="r1", n=3, unit="ns", nanos=123456789),
-            _rows(MANSUETO, "2026-07-20", route="r2", n=2, unit="ns", nanos=123456789),
+            _rows(MANSUETO, "2024-07-01", route="r1", n=3, unit="ns", nanos=123456789),
+            _rows(MANSUETO, "2024-07-01", route="r2", n=2, unit="ns", nanos=123456789),
             _rows(MANSUETO, "2026-07-28", route="r1", n=2, unit="ns", nanos=123456789),  # no_declared_source
         ),
         "source=mansueto_raw/2026-09-20.parquet": _rows(RAW, "2026-09-20", route="r1", n=3, unit="us", nanos=123456000),
@@ -192,10 +199,10 @@ def test_read_run_level_layout(tmp_path: Path):
     assert got["arrival_time"].dt.microsecond.iloc[0] == 123456
     # by hand: what survives per (route, date), and what each reason counted
     assert got.groupby(["route", "service_date"])["source"].agg(["nunique", "first", "size"]).reset_index().values.tolist() == [
-        ["r1", "2026-07-20", 1, MANSUETO, 3],
+        ["r1", "2024-07-01", 1, MANSUETO, 3],
         ["r1", "2026-09-20", 1, RAW, 3],
         ["r1", "2026-10-01", 1, ARCHIVE, 5],
-        ["r2", "2026-07-20", 1, MANSUETO, 2],
+        ["r2", "2024-07-01", 1, MANSUETO, 2],
     ]
     assert _qa_counts(qa, "r1") == {views.REASON_NOT_PRIMARY_SOURCE: 4, views.REASON_NO_DECLARED_SOURCE: 2}
     assert _qa_counts(qa, "r2") == {views.REASON_PRIMARY_SOURCE_ABSENT: 2}
@@ -213,7 +220,7 @@ def test_read_run_level_layout(tmp_path: Path):
     window, window_qa = views.read_run_level(tmp_path, start="2026-09-01", end="2026-09-30")  # both bounds inclusive
     assert set(window["service_date"]) == {"2026-09-20"} and len(window) == 3
     assert window_qa["rows_in"].iloc[0] == 3 and window_qa["count"].sum() == 0
-    both, _ = views.read_run_level(tmp_path, start="2026-07-20", end="2026-10-01")
+    both, _ = views.read_run_level(tmp_path, start="2024-07-01", end="2026-10-01")
     pd.testing.assert_frame_equal(both, want)
     day, _ = views.read_run_level(tmp_path, start="2026-10-01", end="2026-10-01")
     assert set(day["source"]) == {ARCHIVE}
@@ -237,7 +244,7 @@ def test_read_run_level_edges(tmp_path: Path):
     solo = tmp_path / "solo"
     path = solo / "source=mansueto" / "pid=6414" / "year=2026.parquet"
     path.parent.mkdir(parents=True)
-    _rows(MANSUETO, "2026-07-20", n=3).to_parquet(path, index=False)
+    _rows(MANSUETO, "2024-07-01", n=3).to_parquet(path, index=False)
     got, qa = views.read_run_level(solo)
     assert list(got.columns) == views.RUN_LEVEL_COLUMNS and len(got) == 3
     assert got["bracket_gap_s"].isna().all()

@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Run-level view (ADR-003) for the patterns of a route list, from the Mansueto parquets or the raw day CSVs.
 
-TODO.md Phase 1 "Run-level view for routes 8, 65, & 66". Reads the pid list the EDA notebook committed
-(notebooks/routes_8_65_66_pids.json), calls the existing views (cta.views.run_level_from_mansueto_with_qa,
-run_level_from_mansueto_raw_with_qa) and writes parquet plus QA tables as CSV under --out-dir:
+TODO.md Phase 1 "Run-level view for routes 8, 65, & 66". The parquet build reads the pid list the EDA notebook committed
+(notebooks/routes_8_65_66_pids.json) and calls cta.views.run_level_from_mansueto_with_qa. The raw build always takes
+routes 8, 65 and 66 whole, by route not by pid, and calls cta.views.run_level_from_raw_service_days one service day at a
+time (specs/raw-ping-rebuild.md, ADR-025). Both write parquet plus QA tables as CSV under --out-dir:
 
   source=mansueto/pid=<pid>/year=<YYYY>.parquet   the view, one file per pid and year of the run's first arrival
   qa_mansueto.csv                                 pid, year, stage, rows_in, rows_out, reason, count
   mansueto_rows_by_month.csv                      rows per pid and month for every local parquet, with in_view
   detour_stop_arrivals.csv                        arrivals at stops added to a changed pattern, before today's geometry
-  source=mansueto_raw/<day>.parquet               the view, one file per raw day
+  source=mansueto_raw/<service day>.parquet       the view, one file per service day (04:00 to 04:00 Chicago)
   qa_mansueto_raw.csv                             day, stage, rows_in, rows_out, reason, count (missing days included)
-  raw_pattern_length.csv                          longest pdist per pid and day against the cached pattern length
+  unreported_sections.csv                         cta.raw_service_day.SECTION_COLUMNS, every day of the run
+
+A service day needs its own file and the next day's. When the next day is in the declared coverage of mansueto_raw
+(cta.calendar) and has no file, the build stops with FileNotFoundError naming it, before writing the day.
 
 Nothing is dropped or flagged here beyond what the adapters do: arrivals at detour stops the bus was not
 serving stay in the view and are only counted (a flag is a schema change, for the stop-level spec).
@@ -26,8 +30,10 @@ Examples:
   python scripts/route_run_level.py --source mansueto_raw --fetch
   python scripts/route_run_level.py --source mansueto_raw --start 2026-09-15 --end 2026-09-15
 
---fetch downloads what is missing (about 2 GB of parquet, about 40 MB per raw day, one getpatterns call per
-uncached pid; needs CTA_API_KEY in .env). Without it the script reads local caches only. The archive is not
+--fetch downloads what is missing (about 2 GB of parquet; about 40 MB per raw day, cut to routes 8, 65 and 66 in
+--raw-cuts-dir and the full file removed; one getpatterns call per uncached pid for the parquet build, which needs
+CTA_API_KEY in .env). Without it the script reads local caches only. --raw-dir is the folder of full day files that
+--write-validity reads: a full file and a cut of one day in one folder make cta.mansueto_raw.day_file raise. The archive is not
 a source here yet (TODO.md Foundation, "Archive adapter reads the v2 manifest").
 """
 
@@ -48,24 +54,23 @@ if str(REPO_ROOT) not in sys.path:
 import duckdb  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from cta import bustracker, calendar, mansueto, mansueto_raw, stop_validity, views  # noqa: E402
+from cta import bustracker, calendar, gtfs, mansueto, mansueto_raw, raw_service_day, stop_validity, views  # noqa: E402
 from cta.qa import QA_COLUMNS, stage_totals  # noqa: E402
 from cta.stop_validity import EPOCH_SLACK_DAYS, today_geometry_first_day  # noqa: E402,F401  (moved; specs/stop-validity-measurement.md)
 
 DEFAULT_PIDS_FILE = REPO_ROOT / "notebooks" / "routes_8_65_66_pids.json"
 DEFAULT_OUT_DIR = REPO_ROOT / "data" / "route_run_level"
 DEFAULT_PARQUET_DIR = REPO_ROOT / "data" / "mansueto"
-DEFAULT_RAW_DIR = REPO_ROOT / "data" / "mansueto_raw"
+DEFAULT_RAW_DIR = REPO_ROOT / "data" / "mansueto_raw"  # full day files, read by --write-validity
+DEFAULT_RAW_CUTS_DIR = REPO_ROOT / "data" / "mansueto_raw_routes_8_65_66"  # route cuts the raw build reads
+RAW_ROUTES = ("8", "65", "66")  # always all three: a run for fewer would replace whole-day files and drop the others (specs/raw-ping-rebuild.md)
 
-MAX_PATTERN_LENGTH_DIFF_MI = 0.05  # playbook "A detour keeps the pid and changes its geometry": further apart means another geometry
-FEET_PER_MILE = 5280.0
 REASON_MISSING_DAY_FILE = calendar.REASON_MISSING_DAY_FILE
 REASON_STOP_BEFORE_VALID_FROM = "stop_before_valid_from"  # the adapter's window reason (specs/mansueto-stop-validity.md); a view that has it is windowed
 
 MANSUETO_QA_COLUMNS = ["pid", "year"] + QA_COLUMNS
 ROWS_BY_MONTH_COLUMNS = ["pid", "month", "rows", "in_view"]
 DETOUR_COLUMNS = ["pid", "first_day_today_geometry", "added_stops", "arrivals_before_today_geometry", "rows_in_period", "share_pct"]
-LENGTH_COLUMNS = ["day", "pid", "pings", "max_pdist_mi", "pattern_mi", "diff_mi", "over_pattern_length"]
 CANDIDATE_COLUMNS = ["route", "direction", "stop_id", "from_pid", "first_arrival_day"]
 
 
@@ -306,69 +311,60 @@ def write_validity(
 # --- Mansueto raw day CSVs ------------------------------------------------------------------------
 
 
-def pattern_lengths_mi(pids: list[str], cache_dir: Path | None = None) -> dict[str, float]:
-    """Cached getpatterns length (``ln``, feet) per pid, in miles."""
-    out = {}
-    for pid in pids:
-        root = bustracker.load_getpatterns(pid, cache_dir or bustracker.api_cache_dir())
-        ptrs = root["ptr"] if isinstance(root["ptr"], list) else [root["ptr"]]
-        ptr = next(p for p in ptrs if str(p["pid"]) == pid)
-        out[pid] = float(ptr["ln"]) / FEET_PER_MILE
-    return out
-
-
-def raw_pattern_length(day: str, path: Path, lengths_mi: dict[str, float]) -> pd.DataFrame:
-    """Longest reported ``pdist`` per pid on one raw day against the cached pattern length.
-
-    ``over_pattern_length`` (longer than the pattern by more than ``MAX_PATTERN_LENGTH_DIFF_MI``) means the
-    day ran on another geometry. A shorter maximum proves nothing on a pid with few 5-minute pings.
-    """
-    con = duckdb.connect()
+def next_file_check(day: str, csv_dir: Path, fetch: bool, routes: list[str]) -> None:
+    """Raise ``FileNotFoundError`` naming the next day when it is in the declared coverage of ``mansueto_raw`` and has no
+    file in ``csv_dir`` (fetched first with ``fetch``). The view reads a missing next-day file as the end of the day, so
+    2024-07-08 without its next file loses 2,014 of 51,745 arrivals (specs/raw-ping-rebuild.md Method 3)."""
+    nxt = raw_service_day.next_day(day)
+    if calendar._coverage_reason(views.SOURCE_MANSUETO_RAW, nxt):
+        return  # a declared hole or past the edge (2026-07-28, 2026-10-28): the day ends with its own file
     try:
-        got = con.execute(
-            f"""SELECT {mansueto._str_sql('pid')} AS pid, count(*) AS pings, max(TRY_CAST(pdist AS DOUBLE)) AS max_pdist
-                FROM read_csv(?, header=true, all_varchar=true) GROUP BY 1""",
-            [str(path)],
-        ).df()
-    finally:
-        con.close()
-    got = got[got["pid"].isin(list(lengths_mi))].copy()
-    got["day"] = day
-    got["max_pdist_mi"] = (got["max_pdist"] / FEET_PER_MILE).round(3)
-    got["pattern_mi"] = got["pid"].map(lengths_mi).round(3)
-    got["diff_mi"] = (got["max_pdist_mi"] - got["pattern_mi"]).round(3)
-    got["over_pattern_length"] = got["diff_mi"] > MAX_PATTERN_LENGTH_DIFF_MI
-    return got.sort_values("pid")[LENGTH_COLUMNS].reset_index(drop=True)
+        if fetch:
+            mansueto_raw.fetch_day_routes(nxt, csv_dir, routes)
+        else:
+            mansueto_raw.day_file(csv_dir, nxt)
+    except FileNotFoundError as exc:
+        raise FileNotFoundError(
+            f"{day} needs the file of {nxt}, which is in the declared coverage of mansueto_raw but missing from {csv_dir}: "
+            "fetch it, or declare it missing in cta/calendar.py"
+        ) from exc
 
 
 def build_mansueto_raw(
-    days: list[str], pids: list[str], *, csv_dir: Path, pattern_stops: pd.DataFrame, out_dir: Path,
-    lengths_mi: dict[str, float] | None = None, fetch: bool = False,
+    days: list[str], routes: list[str], *, csv_dir: Path, out_dir: Path, fetch: bool = False,
+    stop_table: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Write the view per day under ``out_dir/source=mansueto_raw``; returns (QA table, pattern-length table).
+    """Write the view of whole service days of ``routes`` under ``out_dir/source=mansueto_raw``, one parquet per day;
+    returns (QA table, unreported sections) (specs/raw-ping-rebuild.md Method 3).
 
-    A day with no file is a coverage gap: one QA row with stage ``coverage`` and reason ``missing_day_file``.
+    ``csv_dir`` holds route cuts (``cta.mansueto_raw.fetch_day_routes``, fetched there with ``fetch``) or fixture files.
+    A day with no file is a coverage gap: one QA row with stage ``coverage`` and reason ``missing_day_file``. A day whose
+    next day is declared covered but has no file raises before anything of that day is written (``next_file_check``).
+    ``stop_table`` defaults to ``cta.gtfs.load_pattern_stops()``, read once.
     """
     target = Path(out_dir) / f"source={views.SOURCE_MANSUETO_RAW}"
     target.mkdir(parents=True, exist_ok=True)
-    qas, lengths = [], []
+    if stop_table is None:
+        stop_table = gtfs.load_pattern_stops()
+    qas, sections = [], []
     for day in days:
         try:
-            path = mansueto_raw.fetch_day(day, csv_dir) if fetch else mansueto_raw.day_file(csv_dir, day)
+            path = mansueto_raw.fetch_day_routes(day, csv_dir, routes) if fetch else mansueto_raw.day_file(csv_dir, day)
         except FileNotFoundError:
             qas.append(pd.DataFrame([{"day": day, "stage": calendar.COVERAGE_STAGE, "rows_in": 0, "rows_out": 0,
                                       "reason": REASON_MISSING_DAY_FILE, "count": 0}]))
             print(f"  {day}: no day file", flush=True)
             continue
-        view, qa = views.run_level_from_mansueto_raw_with_qa([day], pids, csv_dir=path.parent, pattern_stops=pattern_stops)
+        next_file_check(day, csv_dir, fetch, routes)
+        view, qa, sec = views.run_level_from_raw_service_days([day], routes, csv_dir=path.parent, stop_table=stop_table)
         view.to_parquet(target / f"{day}.parquet", index=False)
         qas.append(qa)
-        if lengths_mi:
-            lengths.append(raw_pattern_length(day, path, lengths_mi))
-        print(f"  {day}: {len(view):,} view rows, {view['run_id'].nunique():,} runs", flush=True)
+        if len(sec):
+            sections.append(sec)
+        print(f"  {day}: {len(view):,} view rows, {view['run_id'].nunique():,} runs, {len(sec)} unreported sections", flush=True)
     qa_table = pd.concat(qas, ignore_index=True)[views.MANSUETO_RAW_QA_COLUMNS] if qas else pd.DataFrame(columns=views.MANSUETO_RAW_QA_COLUMNS)
-    length_table = pd.concat(lengths, ignore_index=True) if lengths else pd.DataFrame(columns=LENGTH_COLUMNS)
-    return qa_table, length_table
+    section_table = pd.concat(sections, ignore_index=True) if sections else raw_service_day._empty_sections()
+    return qa_table, section_table
 
 
 # --- CLI ------------------------------------------------------------------------------------------
@@ -387,11 +383,13 @@ def main() -> None:
     ap.add_argument("--pids-file", type=Path, default=DEFAULT_PIDS_FILE, help="pid list written by the EDA notebook")
     ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     ap.add_argument("--parquet-dir", type=Path, default=DEFAULT_PARQUET_DIR, help="trips_<pid>_full.parquet cache")
-    ap.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR, help="raw day CSV cache")
+    ap.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR, help="full raw day CSVs (--write-validity)")
+    ap.add_argument("--raw-cuts-dir", type=Path, default=DEFAULT_RAW_CUTS_DIR,
+                    help="raw day files cut to routes 8, 65 and 66 (--source mansueto_raw); a full file of a day there makes day_file raise")
     ap.add_argument("--pattern-cache", type=Path, default=None, help="getpatterns cache dir (default data/cta_api_cache)")
     ap.add_argument("--start", metavar="YYYY-MM-DD", default=calendar.MANSUETO_RAW_FIRST_DAY, help="first raw day (mansueto_raw)")
     ap.add_argument("--end", metavar="YYYY-MM-DD", default=calendar.MANSUETO_RAW_EDGE, help="last raw day (mansueto_raw)")
-    ap.add_argument("--fetch", action="store_true", help="download missing parquets, day files and patterns")
+    ap.add_argument("--fetch", action="store_true", help="download missing parquets, day files (cut to the routes) and patterns")
     ap.add_argument(
         "--write-validity", action="store_true",
         help="with --source mansueto: skip the build, measure the stop windows from the view under --out-dir and the raw sample "
@@ -431,21 +429,16 @@ def main() -> None:
         print(stage_totals(qa.assign(route=qa["pid"].map(route)), ["route"], ["pid", "year"]).to_string())
         print(detour.to_string(index=False))
     else:
-        # Every pid getpatterns serves, not only "usable_archive": that flag comes from four sampled days, and
-        # route 65's 6653 runs on 28 other raw days (docs/2026-11-15-routes-8-65-66-run-level-qa.md).
-        pids = pids_where(pid_file, "getpatterns_ok")
-        stops = ensure_patterns(pids, args.pattern_cache, args.fetch)
-        qa, lengths = build_mansueto_raw(
-            day_range(args.start, args.end), pids, csv_dir=args.raw_dir, pattern_stops=stops, out_dir=args.out_dir,
-            lengths_mi=pattern_lengths_mi(pids, args.pattern_cache), fetch=args.fetch,
+        qa, sections = build_mansueto_raw(
+            day_range(args.start, args.end), list(RAW_ROUTES), csv_dir=args.raw_cuts_dir, out_dir=args.out_dir, fetch=args.fetch,
         )
         qa.to_csv(args.out_dir / "qa_mansueto_raw.csv", index=False)
-        lengths.to_csv(args.out_dir / "raw_pattern_length.csv", index=False)
+        sections.to_csv(args.out_dir / "unreported_sections.csv", index=False)
         ingested = qa[qa["stage"] != calendar.COVERAGE_STAGE]
         if len(ingested):
             print(stage_totals(ingested.assign(all="all"), ["all"], ["day"]).to_string())
         print(f"days without a file: {sorted(qa.loc[qa['stage'] == calendar.COVERAGE_STAGE, 'day'])}")
-        print(f"pid-days over the pattern length by more than {MAX_PATTERN_LENGTH_DIFF_MI} mi: {int(lengths['over_pattern_length'].sum())}")
+        print(f"unreported sections: {len(sections)}")
     print(f"wrote {args.out_dir}")
 
 

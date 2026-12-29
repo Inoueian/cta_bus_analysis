@@ -197,6 +197,51 @@ def test_fetch_day_records_and_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path
         mansueto_raw.fetch_day("2026-09-17", dest)
 
 
+def test_fetch_day_routes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    header = b"vid,tmstmp,pid,rt,pdist\n"
+    lines = [b"1,20250915 08:00,9368,8,100\n", b"2,20250915 08:00,9368.0,8.0,200\n",
+             b"3,20250915 08:00,9999,80,300\n", b"4,20250915 08:00,6653,65,400\n"]
+    body = header + b"".join(lines)
+    head = _Head(len(body), "2025-09-16T10:00:00+00:00")
+    calls = []
+
+    def fake_download(url, out, payload=None):
+        calls.append(url)
+        Path(out).write_bytes(body)
+
+    monkeypatch.setattr(mansueto, "http_head", head)
+    monkeypatch.setattr(mansueto, "download", fake_download)
+    dest = tmp_path / "cuts"
+
+    # Pins: specs/raw-ping-rebuild.md Method 2. Catches: a prefix match ("80"); matching the raw text only ("8.0").
+    path = mansueto_raw.fetch_day_routes("2025-09-15", dest, ["8"])
+    assert path == dest / "2025-09-15.csv.gz"
+    assert gzip.decompress(path.read_bytes()) == header + lines[0] + lines[1]
+    meta = json.loads(mansueto_raw.meta_path(path).read_text())
+    assert meta["routes"] == ["8"] and meta["rows_kept"] == 2 and meta["rows"] == 4
+    assert meta["bytes"] == len(body) and meta["last_modified"] == head.value["last_modified"]
+    assert meta["url"].endswith("/full_day_data/2025-09-15.csv") and meta["fetched_at"]
+    assert sorted(p.name for p in dest.iterdir()) == ["2025-09-15.csv.gz", "2025-09-15.meta.json"]  # no full file left
+    assert mansueto_raw.fetch_day_routes("2025-09-15", dest, ["8"]) == path
+    assert len(calls) == 1  # the second call downloads nothing
+
+    # Pins: specs/raw-ping-rebuild.md Method 2. Catches: reading a cut that lacks a route as a day without buses.
+    before = {p.name: p.read_bytes() for p in dest.iterdir()}
+    head.value["bytes"] = len(body) + 1
+    with pytest.raises(ValueError):
+        mansueto_raw.fetch_day_routes("2025-09-15", dest, ["8"])
+    head.value["bytes"] = len(body)
+    with pytest.raises(ValueError):
+        mansueto_raw.fetch_day_routes("2025-09-15", dest, ["8", "65"])
+    assert {p.name: p.read_bytes() for p in dest.iterdir()} == before
+    assert len(calls) == 1
+
+    # Pins: specs/raw-ping-rebuild.md Method 2.
+    head.status = 404
+    with pytest.raises(FileNotFoundError, match="2025-09-16"):
+        mansueto_raw.fetch_day_routes("2025-09-16", dest, ["8"])
+
+
 def test_refuses_foreign_connection_and_files(tmp_path: Path):
     pos = mansueto_raw.read_day(write_csv(tmp_path / "2026-09-15.csv", [csv_row("1", "20260915 08:00", 0, "2026-09-15")]))
     with pytest.raises(ValueError, match="open_db"):

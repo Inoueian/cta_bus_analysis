@@ -98,7 +98,9 @@ def test_calendar_flag_marks_holidays_and_gap_days():
 
 MANSUETO_MANIFEST = FIXTURES / "mansueto.manifest.json"
 MANSUETO_RAW_MANIFEST = FIXTURES / "mansueto_raw.manifest.json"
-RAW_MISSING = ("2026-09-30", "2026-10-02", "2026-10-03", "2026-10-16", "2026-10-17")
+RAW_MISSING = tuple(str(d.date()) for d in pd.date_range("2026-07-28", "2026-08-12")) + (
+    "2026-09-30", "2026-10-02", "2026-10-03", "2026-10-16", "2026-10-17",
+)
 SPINE_START, SPINE_END = "2026-07-25", "2026-10-31"
 
 
@@ -108,7 +110,7 @@ def test_source_coverage_windows():
     rows = {r.source: (r.first_day, r.last_day, r.missing_days) for r in cov.itertuples()}
     assert rows == {
         "mansueto": (None, "2026-07-27", ()),
-        "mansueto_raw": ("2026-08-13", "2026-10-27", RAW_MISSING),
+        "mansueto_raw": ("2024-07-08", "2026-10-27", RAW_MISSING),
         "archive": ("2026-09-28", None, ()),
     }
     assert cov["evidence"].map(bool).all()
@@ -118,7 +120,7 @@ def test_coverage_days_known_case():
     days, _ = cal.coverage_days(SPINE_START, SPINE_END)
     assert list(days.columns) == ["service_date", "source", "covered", "reason", "calendar_flag"]
     assert len(days) == 297
-    assert days.groupby("source")["covered"].sum().to_dict() == {"archive": 34, "mansueto": 3, "mansueto_raw": 71}
+    assert days.groupby("source")["covered"].sum().to_dict() == {"archive": 34, "mansueto": 3, "mansueto_raw": 74}
     by_day = days.groupby("service_date")["covered"]
     uncovered = sorted(d for d, any_cov in by_day.any().items() if not any_cov)
     assert len(uncovered) == 16
@@ -140,7 +142,7 @@ def test_coverage_days_qa():
     expected = {
         "mansueto": {"after_edge": 96},
         "archive": {"before_first_day": 65},
-        "mansueto_raw": {"before_first_day": 19, "missing_day_file": 5, "after_edge": 4},
+        "mansueto_raw": {"missing_day_file": 21, "after_edge": 4},
     }
     for source, reasons in expected.items():
         q = qa[qa["source"] == source]

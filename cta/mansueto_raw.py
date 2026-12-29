@@ -30,8 +30,11 @@ No speed column (CLAUDE.md Rule 6). Identifiers are strings; timestamps are tz-a
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
+import gzip
 import json
+import tempfile
 import urllib.error
 from pathlib import Path
 
@@ -117,6 +120,88 @@ def fetch_day(day: str, dest_dir: Path) -> Path:
     meta = {
         "url": url, "bytes": head["bytes"], "last_modified": head["last_modified"],
         "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(), "rows": _count_rows(path),
+    }
+    meta_file.write_text(json.dumps(meta, indent=1) + "\n")
+    return path
+
+
+def _rt_index(header: str) -> int:
+    names = next(csv.reader([header.rstrip("\r\n")]))
+    if "rt" not in names:
+        raise ValueError(f"no rt column in the header: {header!r}")
+    return names.index("rt")
+
+
+def _cut_routes(full: Path, out: Path, routes: set[str]) -> int:
+    """Write the header and the lines of ``full`` whose ``rt`` (through ``cta.mansueto._id_str``) is in ``routes``, verbatim,
+    gzipped with ``mtime=0``; returns the lines kept."""
+    kept = 0
+    with Path(full).open("r", encoding="utf-8", newline="") as src, Path(out).open("wb") as raw, \
+            gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
+        header = src.readline()
+        if not header:
+            return 0
+        gz.write(header.encode("utf-8"))
+        rt = _rt_index(header)
+        cache: dict[str, bool] = {}
+        for line in src:
+            fields = line.rstrip("\r\n").split(",") if '"' not in line else next(csv.reader([line.rstrip("\r\n")]))
+            value = fields[rt] if rt < len(fields) else ""
+            hit = cache.get(value)
+            if hit is None:
+                hit = cache[value] = value.strip() != "" and mansueto._id_str(value) in routes
+            if hit:
+                gz.write(line.encode("utf-8"))
+                kept += 1
+    return kept
+
+
+def fetch_day_routes(day: str, dest_dir: Path, routes) -> Path:
+    """``<day>.csv.gz`` in ``dest_dir``: the header and the lines of ``full_day_data/<day>.csv`` whose ``rt`` is in
+    ``routes``, verbatim (specs/raw-ping-rebuild.md Method 2), plus ``<day>.meta.json`` (``fetch_day``'s keys, ``routes``
+    sorted and ``rows_kept``).
+
+    The full file is fetched as ``fetch_day`` does (HEAD, download, size check) into a temporary folder under
+    ``dest_dir`` and removed once cut. A cached cut whose recorded bytes, Last-Modified and routes match is returned
+    without a download; one where any of them differs raises ``ValueError`` and nothing is changed (a cut lacking a
+    route would read as a day without its buses). A 404 is a coverage gap (``FileNotFoundError``).
+    """
+    wanted = sorted({mansueto._id_str(r) for r in routes})
+    url = day_url(day)
+    try:
+        head = mansueto.http_head(url)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            raise FileNotFoundError(f"no Mansueto raw day file for {day} (coverage gap): {url}") from exc
+        raise
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    path = dest_dir / f"{day}.csv.gz"
+    meta_file = meta_path(path)
+    if meta_file.is_file():
+        meta = json.loads(meta_file.read_text())
+        recorded = (meta.get("bytes"), meta.get("last_modified"), meta.get("routes"))
+        if recorded != (head["bytes"], head["last_modified"], wanted):
+            raise ValueError(
+                f"cut {path} does not match: recorded bytes={meta.get('bytes')} Last-Modified={meta.get('last_modified')} "
+                f"routes={meta.get('routes')}, now bytes={head['bytes']} Last-Modified={head['last_modified']} routes={wanted}; "
+                "re-measure (ADR-009) or use another folder before replacing it"
+            )
+        if path.is_file():
+            return path
+    with tempfile.TemporaryDirectory(dir=dest_dir, prefix=f".{day}-") as tmp:
+        full = Path(tmp) / f"{day}.csv"
+        mansueto.download(url, full)
+        size = full.stat().st_size
+        if size != head["bytes"]:
+            raise ValueError(f"download of {url} is {size} bytes, HEAD reported {head['bytes']}")
+        rows = _count_rows(full)
+        part = Path(tmp) / f"{day}.csv.gz.part"
+        kept = _cut_routes(full, part, set(wanted))
+        part.replace(path)
+    meta = {
+        "url": url, "bytes": head["bytes"], "last_modified": head["last_modified"],
+        "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(), "rows": rows, "routes": wanted, "rows_kept": kept,
     }
     meta_file.write_text(json.dumps(meta, indent=1) + "\n")
     return path

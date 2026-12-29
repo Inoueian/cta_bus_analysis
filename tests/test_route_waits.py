@@ -1,4 +1,5 @@
-"""Acceptance tests for specs/wait-time-real-data.md Methods 1 to 5: scripts/route_waits.py.
+"""Acceptance tests for specs/wait-time-real-data.md Methods 1 to 5 and specs/raw-ping-rebuild.md Methods 6 and 7:
+scripts/route_waits.py.
 
 Hand-built roots under ``tmp_path`` in the layout of ``tests/test_run_level_reader.py::_write_layout`` and the committed
 ``tests/fixtures/getpatterns/`` as the pattern cache. No network, nothing under ``data/``.
@@ -215,7 +216,7 @@ def test_route_waits_outputs(tmp_path):
     # Pins: Method 5. Catches: writing beside the root, or a cache or request log into the pattern cache.
     out = tmp_path / "out"
     _run(root, out)
-    assert sorted(p.name for p in out.iterdir()) == ["cells.parquet", "histogram.parquet", "qa.csv"]
+    assert sorted(p.name for p in out.iterdir()) == ["cells.parquet", "extrapolated.csv", "histogram.parquet", "qa.csv"]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["out", "root"]
     assert _sha(root) == before_root and _sha(CACHE) == before_cache
 
@@ -245,3 +246,83 @@ def test_route_waits_outputs(tmp_path):
     assert got == want
     for _, part in qa.groupby(["route", "stage"], sort=False):
         assert part["count"].sum() == part["rows_in"].iloc[0] - part["rows_out"].iloc[0]
+
+
+# --- specs/raw-ping-rebuild.md Methods 6 and 7 ----------------------------------------------------------------------
+
+
+def _times(n: int, first: str = "07:00", step_min: int = 10) -> list[str]:
+    h, m = map(int, first.split(":"))
+    return [f"{(h * 60 + m + i * step_min) // 60:02d}:{(h * 60 + m + i * step_min) % 60:02d}" for i in range(n)]
+
+
+def test_route_waits_dated_stops(tmp_path, monkeypatch):
+    # Pins: specs/raw-ping-rebuild.md Method 6. Catches: a FileNotFoundError on every retired pid.
+    day = "2026-04-15"
+    stamps = pd.to_datetime([f"{day} 07:00", f"{day} 07:10"]).tz_localize("America/Chicago").tz_convert("UTC").as_unit("us")
+    rows = pd.DataFrame({
+        "run_id": ["a", "b"], "route": "65", "direction": "Eastbound", "pattern_id": "2095", "stop_id": "15559",
+        "stop_sequence_index": np.full(2, 10, dtype="int64"), "arrival_time": stamps, "bracket_gap_s": [300.0, 300.0],
+        "vehicle_id": "v1", "service_date": day, "calendar_flag": "", "source": "mansueto_raw",
+    })[views.RUN_LEVEL_COLUMNS]
+    root = tmp_path / "root"
+    _write(root, f"source=mansueto_raw/{day}.parquet", rows)
+    asked = []
+    real = bustracker.pattern_stops_table
+
+    def spy(pids, *a, **k):
+        asked.extend(str(p) for p in pids)
+        return real(pids, *a, **k)
+
+    monkeypatch.setattr(bustracker, "pattern_stops_table", spy)
+    out = tmp_path / "out"
+    route_waits.main(["--root", str(root), "--routes", "65", "--start", day, "--end", day, "--pattern-cache", str(CACHE),
+                      "--out", str(out)])
+    qa = _qa(out)
+    head = qa[(qa["stage"] == "headways")].iloc[0]
+    assert (head["rows_in"], head["rows_out"]) == (1, 1)
+    arrivals = qa[(qa["stage"] == "wait_arrivals")].iloc[0]
+    assert (arrivals["rows_in"], arrivals["rows_out"]) == (2, 2)
+    assert "2095" not in asked
+
+
+def _extrapolated(out: Path) -> pd.DataFrame:
+    return pd.read_csv(out / "extrapolated.csv", dtype={"route": "str", "direction": "str", "stop_id": "str"})
+
+
+def test_route_waits_extrapolated(tmp_path):
+    # Pins: specs/raw-ping-rebuild.md Method 7. Catches: counting the padded days.
+    inside = _rows("r1", _times(20), "2026-09-21")
+    inside.loc[[3, 11], "bracket_gap_s"] = np.nan
+    early = _rows("r1", ["05:00", "05:10"], "2026-09-21").assign(bracket_gap_s=np.nan)
+    before = _rows("r1", ["07:00", "07:10", "07:20"], "2026-09-20").assign(bracket_gap_s=np.nan)
+    root = tmp_path / "root"
+    _write(root, "source=mansueto_raw/2026-09-20.parquet", before)
+    _write(root, "source=mansueto_raw/2026-09-21.parquet", inside, early)
+    out = tmp_path / "out"
+    route_waits.main(["--root", str(root), "--routes", "r1", "--start", "2026-09-21", "--end", "2026-09-21",
+                      "--hours", "6-20", "--pattern-cache", str(CACHE), "--out", str(out)])
+    got = _extrapolated(out)
+    assert list(got.columns) == ["route", "direction", "stop_id", "arrivals", "extrapolated", "share", "extrapolation_dependent"]
+    assert got.to_dict("records") == [{"route": "r1", "direction": "Eastbound", "stop_id": "15334", "arrivals": 20,
+                                       "extrapolated": 2, "share": 0.1, "extrapolation_dependent": True}]
+
+    # Pins: specs/raw-ping-rebuild.md Method 7. Catches: counting the parquets' arrivals as observed.
+    root = tmp_path / "root2"
+    parquet = _rows("r1", _times(5), "2024-07-05", source="mansueto").assign(bracket_gap_s=np.nan)
+    raw = _rows("r1", _times(10), "2024-07-15")
+    raw.loc[4, "bracket_gap_s"] = np.nan
+    _write(root, "source=mansueto/pid=6656/year=2024.parquet", parquet)
+    _write(root, "source=mansueto_raw/2024-07-15.parquet", raw)
+    out = tmp_path / "out2"
+    route_waits.main(["--root", str(root), "--routes", "r1", "--start", "2024-07-01", "--end", "2024-07-31",
+                      "--pattern-cache", str(CACHE), "--out", str(out)])
+    got = _extrapolated(out)
+    assert got[["arrivals", "extrapolated", "share"]].values.tolist() == [[10, 1, 0.1]]
+    assert bool(got["extrapolation_dependent"].iloc[0])
+
+    # an empty window writes the header only
+    out = tmp_path / "out3"
+    route_waits.main(["--root", str(root), "--routes", "r1", "--start", "2024-07-20", "--end", "2024-07-21",
+                      "--pattern-cache", str(CACHE), "--out", str(out)])
+    assert (out / "extrapolated.csv").read_text().strip() == "route,direction,stop_id,arrivals,extrapolated,share,extrapolation_dependent"

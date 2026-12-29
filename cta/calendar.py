@@ -59,9 +59,13 @@ SOURCE_PRIORITY = (SOURCE_ARCHIVE, SOURCE_MANSUETO_RAW, SOURCE_MANSUETO)  # ADR-
 
 # The parquet edge itself is cta.mansueto.MANSUETO_DATA_EDGE (ADR-007), read at call time; the edge day is a gap.
 MANSUETO_FIRST_DAY = None  # open: parquets start per pid (2022-05-31 for 6414, 2022-08-21 for 18414); owner, 2026-11-12
-MANSUETO_RAW_FIRST_DAY = "2026-08-13"  # HEAD sweep 2026-11-06, ADR-009 bound; earlier files exist but are outside the declared window
-MANSUETO_RAW_EDGE = "2026-10-27"  # same sweep: nothing since 2026-10-28 (ADR-009, docs/2026-11-06-mansueto-raw-positions.md)
-MANSUETO_RAW_MISSING_DAYS = ("2026-09-30", "2026-10-02", "2026-10-03", "2026-10-16", "2026-10-17")  # same sweep: 25 of 30 present
+MANSUETO_RAW_FIRST_DAY = "2024-07-08"  # ADR-023 point 1: first day of the dated stop tables; every day from it to 2026-07-27 has a file (requested one by one, 2026-12-27)
+MANSUETO_RAW_EDGE = "2026-10-27"  # HEAD sweep 2026-11-06: nothing since 2026-10-28 (ADR-009, docs/2026-11-06-mansueto-raw-positions.md)
+# 404 on 21 days of 2024-07-08 to 2026-10-27, requested 2026-12-27 (docs/2026-12-27-raw-ping-view-prototype.md):
+# 2026-07-28 to 2026-08-12, where the parquets stop too, and five days of the 2026-11-06 sweep
+MANSUETO_RAW_MISSING_DAYS = tuple(str(d.date()) for d in pd.date_range("2026-07-28", "2026-08-12")) + (
+    "2026-09-30", "2026-10-02", "2026-10-03", "2026-10-16", "2026-10-17",
+)
 ARCHIVE_FIRST_DAY = "2026-09-28"  # archive index.json first day (ADR-004, ADR-007); last day and whole-day gaps come from the index
 
 REASON_BEFORE_FIRST_DAY = "before_first_day"
@@ -287,7 +291,7 @@ def primary_source(service_dates, *, index: dict | None = None) -> pd.Series:
 
 _EVIDENCE = {
     SOURCE_MANSUETO: "ADR-007: parquet footers frozen at MANSUETO_DATA_EDGE (probe 2026-11-04); the edge day is a gap",
-    SOURCE_MANSUETO_RAW: "ADR-009: HEAD sweep 2026-11-06, docs/2026-11-06-mansueto-raw-positions.md",
+    SOURCE_MANSUETO_RAW: "ADR-009, ADR-023 point 1: first day of the dated stop tables; requests one by one 2026-12-27 (docs/2026-12-27-raw-ping-view-prototype.md); edge from the HEAD sweep 2026-11-06",
     SOURCE_ARCHIVE: "ADR-004, ADR-007: index.json first day; last day and whole-day gaps from the passed index",
 }
 
