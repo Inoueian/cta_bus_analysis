@@ -260,7 +260,11 @@ Phase 2 view compares day types with any pool adopted.
    of every weekday (`MIN_DAYS_FOR_COMPARISON`): 16 weeks plus those that Thanksgiving, Christmas and New Year's Day take
    from Thursdays and Fridays, so late January 2027 at the earliest from 2026-09-28, gaps aside), rerun Method 6 (e) and the
    note's spread table on archive arrivals for routes 8, 65 and 66, daytime and edges, and record them with `/finding`.
-   Route 8 southbound's Tuesday is the case to watch.
+   Route 8 southbound's Tuesday is the case to watch, and route 65's Thursday (added 2026-12-29, owner): on the raw-ping view,
+   2026-03-23 to 06-06, its Thursdays ran about 7 fewer daytime trips than Tuesday and Wednesday (141 against 147 and 148) with
+   more bunching (51% against 40%), so Tue to Thu's spread there is 5.7% and 7.7% in daytime and 10.6% to 12.3% at the edges;
+   from the 2026-06-07 schedule change to 07-27, and in 2026-08-13 to 09-27, its weekdays are alike
+   (`docs/2026-12-29-routes-8-65-66-waits-raw-view.md`). The pool is kept meanwhile; one rule holds for every route.
 
 ### Consequences
 

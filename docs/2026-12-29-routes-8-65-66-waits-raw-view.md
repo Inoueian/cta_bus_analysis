@@ -228,7 +228,12 @@ served). In 2025 the raw-ping view also holds the closed blocks' own stops (6.7%
   parquets. Its Consequences accept a true spread of up to about 4% in daytime and 9% at the edges; route 65 now measures 5.7% to
   7.7% and 10.6% to 12.3% in spring 2026, from a Thursday about 1 min longer, and the pool does worse than a weekday at its edges.
   Its fallback names this case (narrow the pool or return to day cells, an edit of `cta.calendar.WAIT_DAY_POOLS`). One spring window
-  is one window: the August and September one shows route 65's days alike. Nothing is changed here.
+  is one window: the August and September one shows route 65's days alike. Split at the 2026-06-07 schedule change, the
+  Thursday gap is all before it: 2026-03-23 to 06-06, Thursdays average 141 daytime-day runs against 147 and 148, a 12.8 min
+  mean wait against 11.3 to 11.5 and a 51% bunching penalty against 40%, worst from 15:00 to 21:00 (eastbound at 18:00, 21.2
+  against 13.4 min) and on 04-09, 04-23, 04-30, 05-07 (123 runs), 05-21 and 05-28; from 06-07 to 07-27 Thursday reads 9.9 min on
+  161 runs against 9.4 to 9.8 on 162. Whether the missing runs were scheduled is not checked. **Owner, 2026-12-29: ADR-021 kept;
+  route 65's Thursday added to its point 5 re-test.**
 - **ADR-022** (Proposed) quotes routes 8 and 66's coverage as about 93% and 87% to 90% at 3 or 4 days, 95% to 96% and 91% to 92%
   at 8. On the raw-ping view they are about 92% and 85% to 89%, and 95% to 96% and 91% to 92%; route 65 can now be quoted from the
   same measurement (about 90% and 87%). Its decision (ADR-018's fallback not triggered) still holds. The owner had its quoted
