@@ -168,7 +168,7 @@ to 2026-06-07, route 8 Saturdays from 2025-12-27 left out, and the end stops fla
 ---
 
 ## ADR-022: The wait interval's measured coverage on routes 8 and 66 holds the interval as it is
-Date: 2026-12-12
+Date: 2026-12-12, figures revised 2026-12-29 (owner) on the raw-ping view
 Status: Proposed (amends ADR-018 point 4; does not supersede it)
 
 ### Context
@@ -185,11 +185,14 @@ The weakest weekday is Thursday at the edges, 81.6% to 88.8%.
 
 ### Decision
 
-1. Notes and displays that state the interval's coverage (ADR-018 point 4) quote both measurements: route 65's (about 90% at
-   3 or 4 days over 06:00 to 19:59, 84% at the service edges) and routes 8 and 66's (about 93% and 87% to 90% at 3 or 4 days;
-   95% to 96% and 91% to 92% at 8), each with its note.
+1. Notes and displays that state the interval's coverage (ADR-018 point 4) quote the raw-ping view's measurement
+   (`docs/2026-12-29-routes-8-65-66-waits-raw-view.md` (f), the same method on 2026-03-23 to 07-27): routes 8 and 66 about 92%
+   over 06:00 to 19:59 and 85% to 89% at the service edges at 3 or 4 days, 95% to 96% and 91% to 92% at 8; route 65 about 90%
+   and 87% at 3 or 4 days, 94% and 92% at 8. (Revised 2026-12-29 by the owner. The figures first quoted here were on Mansueto's
+   parquets: routes 8 and 66 about 93% and 87% to 90% at 3 or 4 days, `docs/2026-12-08-routes-8-65-66-waits.md`; route 65 about
+   90% and 84%, `docs/2026-12-05-route-65-interval-edge-hours.md`.)
 2. ADR-018's fallback is not triggered: coverage at 3 or 4 days is a few points under the 95% level in daytime and about
-   5 to 8 points under at the edges, not "well below". The interval stays the t-interval of `specs/wait-time-distribution.md`
+   6 to 10 points under at the edges, not "well below" (raw-ping view; 5 to 8 points on the parquets). The interval stays the t-interval of `specs/wait-time-distribution.md`
    Method 7; no variance borrowed across cells and no bootstrap.
 
 ### Consequences
@@ -257,7 +260,11 @@ Phase 2 view compares day types with any pool adopted.
    of every weekday (`MIN_DAYS_FOR_COMPARISON`): 16 weeks plus those that Thanksgiving, Christmas and New Year's Day take
    from Thursdays and Fridays, so late January 2027 at the earliest from 2026-09-28, gaps aside), rerun Method 6 (e) and the
    note's spread table on archive arrivals for routes 8, 65 and 66, daytime and edges, and record them with `/finding`.
-   Route 8 southbound's Tuesday is the case to watch.
+   Route 8 southbound's Tuesday is the case to watch, and route 65's Thursday (added 2026-12-29, owner): on the raw-ping view,
+   2026-03-23 to 06-06, its Thursdays ran about 7 fewer daytime trips than Tuesday and Wednesday (141 against 147 and 148) with
+   more bunching (51% against 40%), so Tue to Thu's spread there is 5.7% and 7.7% in daytime and 10.6% to 12.3% at the edges;
+   from the 2026-06-07 schedule change to 07-27, and in 2026-08-13 to 09-27, its weekdays are alike
+   (`docs/2026-12-29-routes-8-65-66-waits-raw-view.md`). The pool is kept meanwhile; one rule holds for every route.
 
 ### Consequences
 
