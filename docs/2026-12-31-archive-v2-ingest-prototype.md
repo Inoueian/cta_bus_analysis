@@ -45,7 +45,8 @@ the new column types, and whether a "Reduced polling" window should drop pairs a
   run-level view, value for value, and the same `/qa` rows. It is 1,479,416 bytes against 3,786,483. The bytes were the same with
   one and with four DuckDB threads (2.0.1).
 - **Two column types differ.** `heading` and `sched_start_sec` are `BIGINT` in the files and `DOUBLE` and `INTEGER` in
-  `BUS_SCHEMA`. The twelve names are the same on all five days. The five days have no null in `lat`, `lon`, `pid`, `pdist` or `vehicle_ts`.
+  `BUS_SCHEMA`. The twelve names and types are the same in all 93 bus files, and no
+  column of any of them holds a null (parquet footers, read by range request; no day file downloaded).
 - **The manifest is consistent over all 93 bus days**, 2026-09-28 to 2026-12-29: none missing, newest first, every path built from
   its date and SHA-256, every `ts_min` and `ts_max` inside the Chicago day, `schema_version` 2. 1,634.6 MB in total, 24.7 MB at most.
 - **Reduced polling loses some polls, not the period.** Those days' median and 90th percentile spacing is no worse than a normal
