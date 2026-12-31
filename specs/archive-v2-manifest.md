@@ -48,7 +48,7 @@ Docs, each a line that goes stale when this lands:
   `cta/calendar.py`, `cta/qa_baseline.py` and `run_level_from_archive` docstrings.
 - `DECISIONS.md`: a new ADR through `/adr` for the two decisions under Open questions (Rule 2).
 - `specs/archive-adapter.md`: an "Amended" line under Status (inputs, Method 1, reduced polling); `specs/TEMPLATE.md` example rows under Inputs and Fixtures.
-- `.claude/skills/fixture/SKILL.md`: the archive row of the table, the archive manifest shape and the 3.7 MB example.
+- `.claude/skills/fixture/SKILL.md`: the archive row of the table, the archive manifest shape, the "source moved" guard (the manifest's `generated_at`, not `index.json`'s) and the 3.7 MB example.
 - TODO.md: "Local mirror of the archive's bus day files" (`pin_index` → `fetch_manifest`) and the items that wait on this one.
 
 ## Method
@@ -79,15 +79,15 @@ MisterClean/gtfsrt-dashboard `src/engine/chicago.ts` `chicagoPointer` and `chica
    checksum, row count, null keys and coordinates (one such row rejects the day; the manifest allows null coordinates, but no column of the 93 files has a null), dates outside the Chicago day, and the refusal of a day whose checksum changed. Remove the NDJSON reader.
    `run_level_from_archive` still uses a day already in the database without looking at the manifest. A local `positions.duckdb` with v1 days stays valid, because the rows are the same (the note).
 6. **Tell outages from reduced polling.** `known_gaps(..., outages_only=True)` leaves out the windows whose `note` starts with `REDUCED_POLLING_PREFIX`.
-   Any other note, or none, is an outage. The default returns every window, so `calendar_flag` still marks those days
+   Any other note is an outage, as is a window with no `note` key or a `null` note (today `known_gaps` turns the key's absence into `""` but passes `null` through as `None`). The default returns every window, so `calendar_flag` still marks those days
    `known_gap_day` and `cta.waits.headways` still drops headways across them (`specs/wait-time-distribution.md`, `spans_known_gap`).
 7. **Keep pairs seen under reduced polling.** `run_level_from_archive` passes `known_gaps(index, outages_only=True)` to `fix_pairs`, which does not change.
    Pairs in those windows then face the same rules as any other, `MAX_BRACKET_GAP_S` included.
 8. **Cut fixtures from the parquet.** `build_day_fixture` calls a new `cut_day(src, out, pids) -> int` in the builder: DuckDB `COPY` of the rows with a listed pid, every column
    and type as published, ordered by `route, vehicle_id, ts`, zstd. The manifest it writes has the v2 keys that Method 2 and 3 check, `known_gaps` copied
-   from the source manifest, and `source_day` and `filter` as today. Its `path` is the fixture's file name: only `ensure_day_file` checks paths. Archive fixtures go in `tests/fixtures/archive/`, because
+   from the source manifest, `source_day` and `filter` as today, and `source_manifest` (the manifest's path, `positions/manifests/<sha256>.json`) and `source_generated_at` (its `generated_at`) in place of `source_index_generated_at`, so `/fixture` can tell whether the source moved. Its `path` is the fixture's file name: only `ensure_day_file` checks paths. Archive fixtures go in `tests/fixtures/archive/`, because
    `cta.mansueto.parquet_files_for_pid` reads every parquet directly under `tests/fixtures/`.
-9. **Re-point the script.** `scripts/archive_run_level.py` calls `fetch_manifest`, passes the path to `fetch_index` and prints the path in place of `pin_index`'s.
+9. **Re-point the scripts.** `scripts/archive_run_level.py` calls `fetch_manifest`, passes the path to `fetch_index` and prints the path in place of `pin_index`'s. Its `--index`, and `scripts/build_archive_fixtures.py`'s, take any of Method 1's three locations; say so in their help.
 
 Order for `/implement`: the replacement fixture can only be cut once Method 1 to 5 and 8 work, so write the hand-built tests and that code first, then run `/fixture`, then move
 the fixture paths. This replaces the skill's "build a missing fixture first" for this spec.
@@ -112,7 +112,7 @@ share of pairs over 180 s is higher (1.1% against 0.25%), and the cap drops thos
 
 It replaces `tests/fixtures/archive_2026-10-29_michigan.ndjson.gz` and its `.index.json`, which are deleted: the rows are the same (the note), and the v1
 source will be removed. The repo's fixtures shrink by about 2.3 MB. The cut of routes 8, 65 and 66 that the "Archive half" item needs uses this
-format and builder (65,558 rows, ~0.84 MB) and is built there.
+format and builder (65,558 rows over 23 pids, 839,276 bytes when cut by route and sorted as Method 8 says; the EDA notebook's 0.95 MB was an unsorted cut) and is built there.
 
 How the unmarked numbers in Acceptance tests were obtained: the fixture's by the note's prototype reader and cut, which are not the implementation. Hand-built cases
 follow from Method, and the prototype gave the same answers.
@@ -132,20 +132,21 @@ Changed assertions:
 Hand-built defaults:
 
 - **Manifest**: `manifest_version` 2, `schema_version` 2, `format` `parquet`, `timezone` `America/Chicago`, no `known_gaps`, one day 2026-11-04; served at the path of its own SHA-256, with a correct pointer.
-- **Day**: 2026-11-04, one parquet of six fixes of one run (route `8`, pid `p1`, vehicle `v1`, `sched_start_date` 2026-11-04, `sched_start_sec` 32400), `ts` = `vehicle_ts` every 60 s from
-  09:00:00 Chicago time (15:00:00 UTC), `pdist` 0 to 5,000 ft by 1,000, `lat` from 41.88 by 0.0025, `lon` −87.62; its entry has the right rows, bytes, SHA-256 and `schema_version` 2.
+- **Day**: 2026-11-04, one parquet of six fixes of one run (route `8`, pid `p1`, vehicle `v1`, `sched_start_date` 2026-11-04, `sched_start_sec` 32400), `ts` = `vehicle_ts` (epoch milliseconds, as `BUS_SCHEMA`) every 60 s from
+  09:00:00 Chicago time (15:00:00 UTC), `destination` `Test`, `heading` 0, `pdist` 0 to 5,000 ft by 1,000, `lat` from 41.88 by 0.0025, `lon` −87.62; its entry has the right rows, bytes, SHA-256 and `schema_version` 2.
+- **Stops**: a getpatterns file in `tmp_path` read by `bustracker.pattern_stops_table`, as `test_run_level_from_synthetic_pattern_cache` builds one (`rtdir` `Northbound`, every point `typ` `S`).
 - **Windows** (feed `bus`): W1 09:00 to 09:02 "Reduced polling: test"; W2 09:03 to 09:04 "No polls recorded"; both 2026-11-04.
 
 - [ ] `test_fetch_manifest` (`tests/test_archive.py`, hand-built, `tmp_path`):
   - `INDEX_URL` → two calls, pointer then manifest; the file `manifests/<sha256>.json` equals the served bytes. *Pins:* Method 1. *Catches:* re-serialising the JSON, which breaks the hash.
   - the same call again → one more call, to the pointer only. *Pins:* Method 1's local copy.
   - the local copy cut one byte short, then the same call → the pointer and the manifest are fetched again and the file is whole. *Pins:* Method 1. *Catches:* trusting a cached file by its name.
-  - the manifest's URL, empty `raw_dir` → one call, not to the pointer. *Pins:* Method 1. *Catches:* a repeat that silently reads the newest manifest.
+  - the manifest's URL, a new empty directory as `raw_dir` → one call, not to the pointer. *Pins:* Method 1. *Catches:* a repeat that silently reads the newest manifest.
   - a local path → that path, no call. *Pins:* Method 1.
   - in turn, each `ValueError` and nothing under `manifests/`: pointer `manifest_version` 3; pointer `path` with another hash; pointer `bytes` one too many; one byte of the manifest changed. *Pins:* Method 1, `MANIFEST_VERSION`.
   - `ARCHIVE_ORIGIN` + `positions/other.json`; `INDEX_URL` without `raw_dir` → `ValueError`, no call. *Pins:* Method 1.
 - [ ] `test_fetch_index_checks_manifest` (`tests/test_archive.py`; the committed fixture manifest, then hand-built local files):
-  - the fixture manifest → a dict equal to its JSON. *Pins:* Method 2; Method 8's manifest shape.
+  - the fixture manifest → a dict equal to its JSON, holding `source_manifest`, `source_generated_at`, `source_day` and `filter`. *Pins:* Method 2; Method 8's manifest shape.
   - in turn, `ValueError` naming the key: no `manifest_version` (a v1 index); `schema_version` 3; `format` `ndjson`; `timezone` `UTC`; 2026-11-04 listed twice. *Pins:* Method 2, `FILE_SCHEMA_VERSION`.
 - [ ] `test_day_file_meta_schema_version` (`tests/test_archive.py`, hand-built):
   - an entry with `schema_version` 3, then one without the key → `ValueError`. *Pins:* Method 3.
@@ -157,7 +158,7 @@ Hand-built defaults:
   - the day → six rows, `pdist` 0 to 5,000, column types as `BUS_SCHEMA`; the same day with its columns reversed and an extra column → an equal table. *Pins:* Method 5. *Catches:* selecting by position.
   - in turn, `ValueError` and no ingested day: no `pdist` column (message names it); `rows` 7 in the entry; the last `ts` at 2026-11-05 00:00:00 Chicago time (`wrong_date=1`). *Pins:* Method 5.
 - [ ] `test_known_gaps_outages_only` (`tests/test_calendar.py`, hand-built):
-  - W1, W2 and a window without a note → default 3 rows; `outages_only=True` 2 rows, W2 and the one without a note. *Pins:* Method 6, `REDUCED_POLLING_PREFIX`. *Catches:* treating an unknown window as harmless.
+  - W1, W2, a window without a `note` key and one with `note` null → default 4 rows; `outages_only=True` 3 rows, all but W1. *Pins:* Method 6, `REDUCED_POLLING_PREFIX`. *Catches:* treating an unknown window as harmless.
   - W1 alone, `outages_only=True` → no rows, `KNOWN_GAP_COLUMNS`. *Pins:* Outputs.
   - `calendar_flag` of 2026-11-04 with W1 alone → `known_gap_day`. *Pins:* Method 6. *Catches:* dropping the window for every caller.
 - [ ] `test_view_keeps_reduced_polling_pairs` (`tests/test_views_archive.py`, hand-built, `tmp_path`):
@@ -168,11 +169,11 @@ Hand-built defaults:
   - a parquet of the day's columns with six rows each for pids `p1`, `p2` and a null pid, rows shuffled, `heading` `BIGINT`; pids `["p1"]` → returns 6; rows ordered by `route, vehicle_id, ts`; names and types as the source. *Pins:* Method 8. *Catches:* casting to `BUS_SCHEMA` in the fixture.
   - the same cut again → the same bytes. *Pins:* Method 8.
 - [ ] `test_archive_run_level_script` (`tests/test_archive.py`; hand-built day under pid `6414`, `tests/fixtures/getpatterns/`, `tmp_path`):
-  - `main()` with `--days 2026-11-04 --pids 6414 --pattern-cache tests/fixtures/getpatterns` and `--raw-dir`, `--db` and `--out` under `tmp_path` → three calls (pointer, manifest, day file), the output names
+  - `main()` with `--days 2026-11-04 --pids 6414 --pattern-cache tests/fixtures/getpatterns` (its stops 0 to 4,521 ft are the 7 the day crosses) and `--raw-dir`, `--db` and `--out` under `tmp_path` → three calls (pointer, manifest, day file), the output names
     `manifests/<sha256>.json`, no `index.pinned.json`, 7 rows in the view, and the QA CSV holds stages `ingest`, `clean`, `pairs`, `impute`. *Pins:* Method 9.
 
 The existing tests on the fixture are the regression gate: 118,995 rows in, 118,014 clean fixes, 1,582 runs, 103,364 arrivals.
-`/implement` also runs `python scripts/archive_run_level.py --days 2026-12-29` once against the live archive and reports the QA table.
+`/implement` also runs `python scripts/archive_run_level.py --days 2026-12-29 --out data/archive_run_level/2026-12-29.parquet` once against the live archive and reports the QA table and the run's time (loading the day takes about 1 s, the note; the rest is the 24 MB download and the 45 pids' stages).
 
 ## Out of scope
 
@@ -187,6 +188,7 @@ The existing tests on the fixture are the regression gate: 118,995 rows in, 118,
 - Converting an existing `positions.duckdb`, or keeping a v1 reader for old local files.
 - Marking a reduced-polling day differently from an outage day in `calendar_flag`.
 - Runs split at midnight between two day files: unchanged.
+- `scripts/proto_archive_imputation.py`: the 2026-11-03 prototype keeps its own v1 reader and is left as it is.
 
 ## Open questions
 
